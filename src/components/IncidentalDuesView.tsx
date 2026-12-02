@@ -345,7 +345,7 @@ export const IncidentalDuesView: React.FC<IncidentalDuesViewProps> = ({
           </div>
 
           <div class="system-note">
-            Dokumen rekapitulasi resmi iuran swadaya lingkungan RT. Dicatat secara transparan dan akuntabel.
+            Dokumen rekapitulasi iuran swadaya lingkungan RT. Dicatat secara transparan dan akuntabel.
           </div>
 
           <script>
@@ -1072,7 +1072,7 @@ export const IncidentalDuesView: React.FC<IncidentalDuesViewProps> = ({
                               <a
                                 href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
                                   `Yth. Bapak/Ibu ${res.name} (Rumah No. ${res.houseNo}),\n\n` +
-                                  `Pemberitahuan resmi dari Pengurus RT ${profile.rtNumber} / RW ${profile.rwNumber} Desa ${profile.subdistrict}.\n` +
+                                  `Pemberitahuan dari Pengurus RT ${profile.rtNumber} / RW ${profile.rwNumber} Desa ${profile.subdistrict}.\n` +
                                   `Mengingatkan mengenai iuran insidentil/swadaya warga:\n` +
                                   `📌 Program: *${selectedProgram.title}*\n` +
                                   `💰 Tagihan: *${formatRupiah(selectedProgram.amount)}*\n\n` +

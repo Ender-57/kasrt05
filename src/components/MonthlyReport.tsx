@@ -54,7 +54,7 @@ import {
   MonthKey,
   DebtItem,
 } from '../types';
-import { formatRupiah, formatDateIndo, formatPercent, getOfficerForDate, getTodayJakarta, getRateForResidentMonth, getBaseRateForMonth } from '../utils/formatters';
+import { formatRupiah, formatDateIndo, formatPercent, getOfficerForDate, getTodayJakarta, getRateForResidentMonth, getBaseRateForMonth, getAvailableYears, getCurrentYearJakarta, getResidentPaymentsForYear } from '../utils/formatters';
 
 interface MonthlyReportProps {
   residents: Resident[];
@@ -134,6 +134,11 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
     }
   }, []);
 
+  const availableYears = useMemo(
+    () => getAvailableYears(transactions, residents, true, profile),
+    [transactions, residents, profile]
+  );
+
   const [periodType, setPeriodType] = useState<PeriodType>('BULANAN');
   const [selectedYear, setSelectedYear] = useState<string>(initialValues.year);
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(initialValues.monthName);
@@ -159,28 +164,57 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
     }
   }, [periodType, selectedMonth, selectedQuarter]);
 
-  // Active months based on period filter
-  const relevantMonths = useMemo<MonthKey[]>(() => {
+  // Active year+months based on period filter (supports single year and cross-year ranges)
+  const relevantYearMonths = useMemo<Array<{ year: string; month: MonthKey }>>(() => {
     if (periodType === 'BULANAN') {
-      return [selectedMonth];
+      return [{ year: selectedYear, month: selectedMonth }];
     }
     if (periodType === 'TRIWULAN') {
       const q = QUARTERS.find((item) => item.id === selectedQuarter);
-      return q ? q.months : MONTHS;
+      const list = q ? q.months : MONTHS;
+      return list.map((m) => ({ year: selectedYear, month: m }));
     }
-    if (periodType === 'TAHUNAN' || periodType === 'SEMUA') {
-      return MONTHS;
+    if (periodType === 'TAHUNAN') {
+      return MONTHS.map((m) => ({ year: selectedYear, month: m }));
+    }
+    if (periodType === 'SEMUA') {
+      const years = getAvailableYears(transactions, residents, false).filter(
+        (y) => Number(y) <= Math.max(Number(getCurrentYearJakarta()), Number(selectedYear))
+      );
+      const activeYears = years.length > 0 ? years : [selectedYear];
+      const result: Array<{ year: string; month: MonthKey }> = [];
+      activeYears.forEach((y) => {
+        MONTHS.forEach((m) => result.push({ year: y, month: m }));
+      });
+      return result;
     }
     if (periodType === 'RENTANG_TANGGAL') {
-      const startM = parseInt(customStartDate.slice(5, 7), 10);
-      const endM = parseInt(customEndDate.slice(5, 7), 10);
-      return MONTHS.filter((m) => {
-        const num = MONTH_INDEX_MAP[m];
-        return num >= (startM || 1) && num <= (endM || 12);
-      });
+      const startY = parseInt(customStartDate?.slice(0, 4) || selectedYear, 10);
+      const startM = parseInt(customStartDate?.slice(5, 7) || '1', 10);
+      const endY = parseInt(customEndDate?.slice(0, 4) || selectedYear, 10);
+      const endM = parseInt(customEndDate?.slice(5, 7) || '12', 10);
+      if (!isNaN(startY) && !isNaN(startM) && !isNaN(endY) && !isNaN(endM)) {
+        const result: Array<{ year: string; month: MonthKey }> = [];
+        let curY = startY;
+        let curM = startM;
+        let safety = 0;
+        while ((curY < endY || (curY === endY && curM <= endM)) && safety < 120) {
+          const monthName = MONTHS[curM - 1];
+          if (monthName) {
+            result.push({ year: String(curY), month: monthName });
+          }
+          curM++;
+          if (curM > 12) {
+            curM = 1;
+            curY++;
+          }
+          safety++;
+        }
+        if (result.length > 0) return result;
+      }
     }
-    return MONTHS;
-  }, [periodType, selectedMonth, selectedQuarter, customStartDate, customEndDate]);
+    return MONTHS.map((m) => ({ year: selectedYear, month: m }));
+  }, [periodType, selectedYear, selectedMonth, selectedQuarter, customStartDate, customEndDate, transactions, residents]);
 
   // Filtered Transactions
   const filteredTransactions = useMemo(() => {
@@ -265,6 +299,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
   const duesMetrics = useMemo(() => {
     const occupiedResidents = residents.filter((r) => !r.isVacant);
     const totalOccupiedCount = occupiedResidents.length || 1;
+    const distinctYearsCount = new Set(relevantYearMonths.map((item) => item.year)).size;
 
     let totalDuesCollected = 0;
     let totalTargetDues = 0;
@@ -282,22 +317,24 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
       const resUnpaidMonths: MonthKey[] = [];
       let resUnpaidSum = 0;
 
-      relevantMonths.forEach((m) => {
-        const monthlyRate = getRateForResidentMonth(res, m, profile);
+      relevantYearMonths.forEach(({ year, month: m }) => {
+        const monthlyRate = getRateForResidentMonth(res, m, profile, year);
+        const yearPayments = getResidentPaymentsForYear(res, year);
 
         resTargetInPeriod += monthlyRate;
-        const payment = res.payments[m];
+        const payment = yearPayments[m];
+        const monthLabel = distinctYearsCount > 1 ? `${m} ${year}` : m;
 
         if (payment && payment.paid) {
           const paidAmt = payment.amount || monthlyRate;
           resPaidInPeriod += paidAmt;
           const shortfall = monthlyRate - paidAmt;
           if (shortfall > 0) {
-            resUnpaidMonths.push(`${m} (Kurang ${formatRupiah(shortfall)})` as any);
+            resUnpaidMonths.push(`${monthLabel} (Kurang ${formatRupiah(shortfall)})` as any);
             resUnpaidSum += shortfall;
           }
         } else {
-          resUnpaidMonths.push(m);
+          resUnpaidMonths.push(monthLabel as any);
           resUnpaidSum += monthlyRate;
         }
       });
@@ -333,7 +370,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
       totalOccupiedCount,
       delinquentList: delinquentList.sort((a, b) => b.unpaidAmount - a.unpaidAmount),
     };
-  }, [residents, relevantMonths]);
+  }, [residents, relevantYearMonths, profile]);
 
   // Cashbook In/Out/Surplus Metrics for filtered period
   const cashMetrics = useMemo(() => {
@@ -360,6 +397,80 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
     };
   }, [filteredTransactions, chronologicalWithBalance, currentTotalBalance]);
 
+  // Previous period closing balance & cutoff date (e.g. 30 November 2026 when viewing Desember 2026)
+  const previousPeriodInfo = useMemo(() => {
+    let periodStartDate = '';
+    let periodEndDate = '';
+
+    if (periodType === 'BULANAN') {
+      const mIndex = MONTH_INDEX_MAP[selectedMonth];
+      const mStr = mIndex < 10 ? `0${mIndex}` : `${mIndex}`;
+      periodStartDate = `${selectedYear}-${mStr}-01`;
+      const lastDay = new Date(Date.UTC(parseInt(selectedYear, 10), mIndex, 0)).getUTCDate();
+      periodEndDate = `${selectedYear}-${mStr}-${String(lastDay).padStart(2, '0')}`;
+    } else if (periodType === 'TRIWULAN') {
+      const q = QUARTERS.find((item) => item.id === selectedQuarter);
+      if (q) {
+        periodStartDate = `${selectedYear}-${q.startMonth}-01`;
+        const endM = parseInt(q.endMonth, 10);
+        const lastDay = new Date(Date.UTC(parseInt(selectedYear, 10), endM, 0)).getUTCDate();
+        periodEndDate = `${selectedYear}-${q.endMonth}-${String(lastDay).padStart(2, '0')}`;
+      }
+    } else if (periodType === 'TAHUNAN') {
+      periodStartDate = `${selectedYear}-01-01`;
+      periodEndDate = `${selectedYear}-12-31`;
+    } else if (periodType === 'RENTANG_TANGGAL' && customStartDate) {
+      periodStartDate = customStartDate;
+      periodEndDate = customEndDate || '';
+    }
+
+    if (!periodStartDate) {
+      return {
+        hasPreviousPeriod: false,
+        cutoffDate: '',
+        cutoffDateLabel: '',
+        balance: 0,
+        periodEndBalance: currentTotalBalance,
+        periodEndDateLabel: '',
+      };
+    }
+
+    const [y, m, d] = periodStartDate.split('-').map(Number);
+    const prevDateObj = new Date(Date.UTC(y, m - 1, d - 1));
+    const prevY = prevDateObj.getUTCFullYear();
+    const prevM = prevDateObj.getUTCMonth() + 1;
+    const prevD = prevDateObj.getUTCDate();
+    const cutoffDate = `${prevY}-${String(prevM).padStart(2, '0')}-${String(prevD).padStart(2, '0')}`;
+    const cutoffDateLabel = `${prevD} ${MONTHS[prevM - 1]} ${prevY}`;
+
+    let periodEndDateLabel = '';
+    if (periodEndDate) {
+      const [ey, em, ed] = periodEndDate.split('-').map(Number);
+      if (ey && em && ed) {
+        periodEndDateLabel = `${ed} ${MONTHS[em - 1]} ${ey}`;
+      }
+    }
+
+    let balance = 0;
+    transactions.forEach((tx) => {
+      if (tx.date < periodStartDate) {
+        if (tx.type === 'MASUK') balance += tx.amount;
+        else balance -= tx.amount;
+      }
+    });
+
+    const periodEndBalance = balance + cashMetrics.surplus;
+
+    return {
+      hasPreviousPeriod: true,
+      cutoffDate,
+      cutoffDateLabel,
+      balance,
+      periodEndBalance,
+      periodEndDateLabel,
+    };
+  }, [transactions, periodType, selectedYear, selectedMonth, selectedQuarter, customStartDate, customEndDate, cashMetrics.surplus, currentTotalBalance]);
+
   // Saldo Awal Bendahara Lama metric (dikecualikan dari iuran wajib maupun luar iuran wajib)
   const initialBalanceMetrics = useMemo(() => {
     const initialTxs = filteredTransactions.filter(
@@ -372,6 +483,22 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
       total,
       count: initialTxs.length,
       items: initialTxs,
+    };
+  }, [filteredTransactions]);
+
+  // Real dues income metrics (hanya dari transaksi kas real kategori Iuran Warga pada rentang waktu yang dipilih)
+  const duesIncomeMetrics = useMemo(() => {
+    const duesTx = filteredTransactions.filter(
+      (t) =>
+        t.type === 'MASUK' &&
+        t.category === 'Iuran Warga' &&
+        !t.description.toLowerCase().includes('saldo awal')
+    );
+    const total = duesTx.reduce((sum, t) => sum + t.amount, 0);
+    return {
+      total,
+      count: duesTx.length,
+      items: duesTx,
     };
   }, [filteredTransactions]);
 
@@ -563,7 +690,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
     }
 
     const years = Array.from(new Set(transactions.map((t) => t.date.slice(0, 4)))).sort();
-    if (years.length === 0) years.push('2026');
+    if (years.length === 0) years.push(getCurrentYearJakarta());
 
     let yearlyRunning = 0;
     return years.map((y) => {
@@ -821,7 +948,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
         <div class="no-print" style="background:#0f172a; color:#fff; padding:12px 18px; margin-bottom:16px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="display:inline-block; width:10px; height:10px; background:#10b981; border-radius:50%;"></span>
-            <span><strong>Pratinjau Cetak Laporan Resmi Hijau</strong> — RT 05 / RW 08 Satriajaya</span>
+            <span><strong>Pratinjau Cetak Laporan Hijau</strong> — RT 05 / RW 08 Satriajaya</span>
           </div>
           <button onclick="window.print()" style="background:#10b981; color:#fff; border:none; padding:8px 18px; border-radius:8px; font-weight:700; cursor:pointer; font-size:12px; box-shadow:0 2px 4px rgba(0,0,0,0.2);">
             🖨 Cetak / Simpan ke PDF
@@ -856,10 +983,17 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
             </tr>
           </thead>
           <tbody>
+            ${previousPeriodInfo.hasPreviousPeriod ? `
+            <tr style="background-color: #f8fafc;">
+              <td class="font-bold">Saldo Periode Sebelumnya (per ${previousPeriodInfo.cutoffDateLabel})</td>
+              <td class="text-right font-mono font-bold" style="color: #0f172a;">${formatRupiah(previousPeriodInfo.balance)}</td>
+              <td>Saldo kas penutupan per tanggal ${previousPeriodInfo.cutoffDateLabel}</td>
+            </tr>
+            ` : ''}
             <tr>
               <td>Total Pemasukan Kas</td>
               <td class="text-right font-mono text-income">${formatRupiah(cashMetrics.income)}</td>
-              <td>Iuran: ${formatRupiah(duesMetrics.totalDuesCollected)} | Luar Iuran: ${formatRupiah(nonDuesIncomeMetrics.total)}${initialBalanceMetrics.total > 0 ? ` | Saldo Awal Bendahara Lama: ${formatRupiah(initialBalanceMetrics.total)}` : ''}</td>
+              <td>Iuran: ${formatRupiah(duesIncomeMetrics.total)} | Luar Iuran: ${formatRupiah(nonDuesIncomeMetrics.total)}${initialBalanceMetrics.total > 0 ? ` | Saldo Awal Bendahara Lama: ${formatRupiah(initialBalanceMetrics.total)}` : ''}</td>
             </tr>
             <tr>
               <td>Total Pengeluaran Kas Operasional</td>
@@ -873,6 +1007,15 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
               </td>
               <td>Selisih pemasukan vs pengeluaran</td>
             </tr>
+            ${previousPeriodInfo.hasPreviousPeriod && previousPeriodInfo.periodEndBalance !== currentTotalBalance && previousPeriodInfo.periodEndDateLabel ? `
+            <tr class="bg-total">
+              <td>Saldo Akhir Periode (per ${previousPeriodInfo.periodEndDateLabel})</td>
+              <td class="text-right font-mono font-bold" style="color: #065f46 !important;">
+                ${formatRupiah(previousPeriodInfo.periodEndBalance)}
+              </td>
+              <td>Saldo penutupan akhir periode laporan</td>
+            </tr>
+            ` : ''}
             <tr class="bg-highlight">
               <td>SALDO KAS RT TERKINI</td>
               <td class="text-right font-mono font-bold" style="font-size: 11pt; color: #065f46 !important;">
@@ -1049,7 +1192,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
         </table>
 
         <div class="footer-note">
-          Dokumen laporan pertanggungjawaban keuangan ini diterbitkan secara sah, resmi, dan transparan untuk seluruh warga RT 05 / RW 08 Satriajaya.
+          Dokumen laporan pertanggungjawaban keuangan ini diterbitkan secara sah dan transparan untuk seluruh warga RT 05 / RW 08 Satriajaya.
         </div>
       </body>
       </html>
@@ -1126,7 +1269,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
       `• Piutang Kasbon Belum Lunas: *${formatRupiah(debtMetrics.remainingPiutang)}*\n` +
       `• Kewajiban Utang RT: *${formatRupiah(debtMetrics.remainingUtang)}*\n\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `Laporan resmi dapat dicek melalui portal transparansi RT.\n\n` +
+      `Laporan dapat dicek melalui portal transparansi RT.\n\n` +
       `_Salam rukun,_\n*Pengurus RT 05 / RW 08 Satriajaya*`;
 
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
@@ -1208,7 +1351,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>Cetak PDF Resmi</span>
+            <span>Cetak PDF</span>
           </button>
         </div>
       </div>
@@ -1236,7 +1379,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
-            📅 Tahunan (2026)
+            📅 Tahunan ({selectedYear})
           </button>
           <button
             onClick={() => setPeriodType('BULANAN')}
@@ -1290,8 +1433,11 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                 onChange={(e) => setSelectedYear(e.target.value)}
                 className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
               >
-                <option value="2026">Tahun 2026</option>
-                <option value="2025">Tahun 2025</option>
+                {[...availableYears].reverse().map((y) => (
+                  <option key={y} value={y}>
+                    Tahun {y}
+                  </option>
+                ))}
               </select>
             </div>
           )}
@@ -1305,7 +1451,11 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                   onChange={(e) => setSelectedYear(e.target.value)}
                   className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 >
-                  <option value="2026">2026</option>
+                  {[...availableYears].reverse().map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="flex items-center gap-2">
@@ -1334,7 +1484,11 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                   onChange={(e) => setSelectedYear(e.target.value)}
                   className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 >
-                  <option value="2026">2026</option>
+                  {[...availableYears].reverse().map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="flex items-center gap-2">
@@ -1404,7 +1558,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400 block leading-tight">Iuran Wajib</span>
                 <div className="text-xl font-black text-emerald-700 font-mono tracking-tight">
-                  {formatRupiah(duesMetrics.totalDuesCollected)}
+                  {formatRupiah(duesIncomeMetrics.total)}
                 </div>
               </div>
               <div className="border-l border-slate-100 pl-2">
@@ -1416,7 +1570,10 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
             </div>
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5 pt-2 border-t border-slate-100 flex-wrap gap-1">
-            <span>{duesMetrics.fullyPaidHouses} dari {duesMetrics.totalOccupiedCount} KK Lunas</span>
+            <span>
+              {duesIncomeMetrics.count} tx iuran
+              {initialBalanceMetrics.total > 0 ? ` • ${nonDuesIncomeMetrics.count} tx lain` : ''}
+            </span>
             {initialBalanceMetrics.total > 0 ? (
               <span className="font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded text-[10px] border border-slate-200" title="Saldo awal penyerahan bendahara lama">
                 Saldo Awal: {formatRupiah(initialBalanceMetrics.total)}
@@ -2140,7 +2297,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
         </div>
       )}
 
-      {/* MODAL PRATINJAU & CETAK DOKUMEN PDF RESMI HIJAU */}
+      {/* MODAL PRATINJAU & CETAK DOKUMEN PDF */}
       {isPrintModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
           <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
@@ -2151,7 +2308,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm tracking-wide">Pratinjau Dokumen Laporan Resmi (PDF Hijau)</h3>
+                  <h3 className="font-bold text-sm tracking-wide">Pratinjau Dokumen Laporan</h3>
                   <p className="text-[11px] text-slate-400">RT 05 / RW 08 Satriajaya • {currentPeriodText}</p>
                 </div>
               </div>
@@ -2224,11 +2381,24 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
+                      {previousPeriodInfo.hasPreviousPeriod && (
+                        <tr className="bg-slate-50">
+                          <td className="border border-slate-300 p-2 font-semibold text-slate-800">
+                            Saldo Periode Sebelumnya (per {previousPeriodInfo.cutoffDateLabel})
+                          </td>
+                          <td className="border border-slate-300 p-2 text-right font-mono font-bold text-slate-800">
+                            {formatRupiah(previousPeriodInfo.balance)}
+                          </td>
+                          <td className="border border-slate-300 p-2 text-slate-600">
+                            Saldo kas penutupan per tanggal {previousPeriodInfo.cutoffDateLabel}
+                          </td>
+                        </tr>
+                      )}
                       <tr>
                         <td className="border border-slate-300 p-2 font-medium">Total Pemasukan Kas</td>
                         <td className="border border-slate-300 p-2 text-right font-mono font-bold text-emerald-700">{formatRupiah(cashMetrics.income)}</td>
                         <td className="border border-slate-300 p-2 text-slate-600">
-                          Iuran: {formatRupiah(duesMetrics.totalDuesCollected)} • Luar Iuran: {formatRupiah(nonDuesIncomeMetrics.total)}
+                          Iuran: {formatRupiah(duesIncomeMetrics.total)} • Luar Iuran: {formatRupiah(nonDuesIncomeMetrics.total)}
                           {initialBalanceMetrics.total > 0 && (
                             <span className="text-slate-500 block text-[11px]">
                               Saldo Awal Bendahara Lama: {formatRupiah(initialBalanceMetrics.total)}
@@ -2248,6 +2418,21 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                         </td>
                         <td className="border border-slate-300 p-2 text-slate-600">Selisih pemasukan vs pengeluaran</td>
                       </tr>
+                      {previousPeriodInfo.hasPreviousPeriod &&
+                        previousPeriodInfo.periodEndBalance !== currentTotalBalance &&
+                        previousPeriodInfo.periodEndDateLabel && (
+                          <tr className="bg-slate-50 font-bold">
+                            <td className="border border-slate-300 p-2 text-emerald-900">
+                              Saldo Akhir Periode (per {previousPeriodInfo.periodEndDateLabel})
+                            </td>
+                            <td className="border border-slate-300 p-2 text-right font-mono text-emerald-700">
+                              {formatRupiah(previousPeriodInfo.periodEndBalance)}
+                            </td>
+                            <td className="border border-slate-300 p-2 text-slate-600">
+                              Saldo penutupan akhir periode laporan
+                            </td>
+                          </tr>
+                        )}
                       <tr className="bg-emerald-50 font-bold border-t-2 border-emerald-600">
                         <td className="border border-slate-300 p-2 text-emerald-950 font-bold">SALDO KAS RT TERKINI</td>
                         <td className="border border-slate-300 p-2 text-right font-mono text-emerald-800 text-sm font-extrabold">{formatRupiah(currentTotalBalance)}</td>
@@ -2460,7 +2645,7 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
                 })()}
 
                 <div className="mt-8 text-center text-[10px] text-slate-500 italic border-t border-slate-200 pt-3">
-                  Dokumen laporan pertanggungjawaban keuangan ini diterbitkan secara sah, resmi, dan transparan untuk seluruh warga RT 05 / RW 08 Satriajaya.
+                  Dokumen laporan pertanggungjawaban keuangan ini diterbitkan secara sah dan transparan untuk seluruh warga RT 05 / RW 08 Satriajaya.
                 </div>
               </div>
             </div>

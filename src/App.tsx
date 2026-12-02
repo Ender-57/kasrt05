@@ -91,6 +91,7 @@ export default function App() {
     receiptNo: string;
     date: string;
     adminFee?: number;
+    year?: string;
   }>({
     resident: null,
     months: [],
@@ -238,7 +239,7 @@ export default function App() {
         const targetReceiptNo = updatedTx.receiptNumber;
         let residentsUpdated = false;
 
-        // Scan and update Regular Monthly Dues paidAt date
+        // Scan and update Regular Monthly Dues paidAt date across 2026 & paymentsByYear
         const newResidents = residents.map((res) => {
           let resChanged = false;
           const updatedPayments = { ...res.payments };
@@ -257,11 +258,35 @@ export default function App() {
             }
           });
 
+          let updatedPaymentsByYear = res.paymentsByYear ? { ...res.paymentsByYear } : undefined;
+          if (updatedPaymentsByYear) {
+            Object.keys(updatedPaymentsByYear).forEach((yr) => {
+              const yearMap = { ...(updatedPaymentsByYear![yr] || {}) };
+              let yrChanged = false;
+              Object.keys(yearMap).forEach((m) => {
+                const monthKey = m as MonthKey;
+                const pay = yearMap[monthKey];
+                if (pay && pay.receiptNo === targetReceiptNo && pay.paidAt !== updatedTx.date) {
+                  yearMap[monthKey] = {
+                    ...pay,
+                    paidAt: updatedTx.date,
+                  };
+                  yrChanged = true;
+                }
+              });
+              if (yrChanged) {
+                updatedPaymentsByYear![yr] = yearMap;
+                resChanged = true;
+              }
+            });
+          }
+
           if (resChanged) {
             residentsUpdated = true;
             return {
               ...res,
               payments: updatedPayments,
+              ...(updatedPaymentsByYear ? { paymentsByYear: updatedPaymentsByYear } : {}),
             };
           }
           return res;
@@ -319,7 +344,8 @@ export default function App() {
     method: string,
     receiptNo: string,
     date: string,
-    adminFee?: number
+    adminFee?: number,
+    year?: string
   ) => {
     setActiveReceipt({
       resident,
@@ -329,6 +355,7 @@ export default function App() {
       receiptNo,
       date,
       adminFee,
+      year,
     });
     setIsReceiptModalOpen(true);
   };
@@ -494,6 +521,7 @@ export default function App() {
         paymentDate={activeReceipt.date}
         profile={profile}
         adminFee={activeReceipt.adminFee}
+        duesYear={activeReceipt.year}
       />
 
       {/* Google Sheets & Drive Sync Confirmation Modal */}

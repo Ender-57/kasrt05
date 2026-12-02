@@ -7,16 +7,16 @@ export const INITIAL_RT_PROFILE: RTProfile = {
   subdistrict: 'Satriajaya',
   district: 'Tambun Utara',
   city: 'Bekasi',
-  chairpersonName: 'Bpk. Wagiman',
-  treasurerName: 'Bpk. Hendra Cahyono',
-  secretaryName: 'Bpk. Rihad Wiranto',
+  chairpersonName: 'Wagiman',
+  treasurerName: 'Hendra Cahyono',
+  secretaryName: 'Rihad Wiranto',
   adminPin: '123456', // default admin PIN
   secretaryPin: '654321', // default secretary PIN
   officers: [
     {
       id: 'off-1',
       role: 'Bendahara',
-      name: 'Bpk. Hendra Cahyono',
+      name: 'Hendra Cahyono',
       phone: '082242390957',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -26,7 +26,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-2',
       role: 'Sekretaris',
-      name: 'Bpk. Rihad Wiranto',
+      name: 'Rihad Wiranto',
       phone: '0811158097',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -36,7 +36,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-3',
       role: 'Seksi Sosial',
-      name: 'Bpk. Ari Wibowo',
+      name: 'Ari Wibowo',
       phone: '089634214491',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -46,7 +46,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-4',
       role: 'Seksi Seni dan Olahraga',
-      name: 'Bpk. Suwono',
+      name: 'Suwono',
       phone: '089658079661',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -56,7 +56,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-5',
       role: 'Seksi K3',
-      name: 'Bpk. Rian Amirul Haqim',
+      name: 'Rian Amirul Haqim',
       phone: '081294245005',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -66,7 +66,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-6',
       role: 'Ketua RT',
-      name: 'Bpk. Wagiman',
+      name: 'Wagiman',
       phone: '08170873933',
       startPeriod: '2026-09-06',
       endPeriod: '',
@@ -76,7 +76,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-7',
       role: 'Ketua RT',
-      name: 'Bpk. Suwono',
+      name: 'Suwono',
       phone: '-',
       startPeriod: '2021-09-05',
       endPeriod: '2026-09-06',
@@ -86,7 +86,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-8',
       role: 'Bendahara',
-      name: 'Bpk. Miswan',
+      name: 'Miswan',
       phone: '-',
       startPeriod: '2021-09-05',
       endPeriod: '2026-09-06',
@@ -96,7 +96,7 @@ export const INITIAL_RT_PROFILE: RTProfile = {
     {
       id: 'off-9',
       role: 'Sekretaris',
-      name: 'Bpk. Wibisono',
+      name: 'Wibisono',
       phone: '-',
       startPeriod: '2021-09-05',
       endPeriod: '2026-09-06',

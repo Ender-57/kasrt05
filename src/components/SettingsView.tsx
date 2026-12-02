@@ -44,7 +44,7 @@ import {
   IncidentalDuesProgram,
 } from '../types';
 import { INITIAL_RESIDENTS, INITIAL_TRANSACTIONS, INITIAL_RT_PROFILE } from '../data/initialData';
-import { formatDateIndo, getTodayJakarta, getCleanRtRwTitle, formatRupiah } from '../utils/formatters';
+import { formatDateIndo, getTodayJakarta, getCleanRtRwTitle, formatRupiah, getAvailableYears, getCurrentYearJakarta, getBaseRateForMonth } from '../utils/formatters';
 import { resolveAdminPin } from '../utils/crypto';
 import { CurrencyInput } from './CurrencyInput';
 import { useAutoDriveBackup } from '../hooks/useAutoDriveBackup';
@@ -97,18 +97,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isOfficersOpen, setIsOfficersOpen] = useState(false);
   const [isAddOfficerFormOpen, setIsAddOfficerFormOpen] = useState(false);
 
-  // Monthly Rates Form State
+  // Monthly Rates Form State (multi-year)
+  const availableRatesYears = getAvailableYears(transactions, residents, false, profile);
+  const [selectedRatesYear, setSelectedRatesYear] = useState<string>(() => {
+    const cur = getCurrentYearJakarta();
+    return Number(cur) >= 2026 ? cur : '2026';
+  });
   const [defaultRateInput, setDefaultRateInput] = useState<number>(() => profile.defaultMonthlyRate || 70000);
   const [monthlyRatesForm, setMonthlyRatesForm] = useState<Record<MonthKey, number>>(() => {
-    const current = profile.monthlyRates || {};
     const defaults: Record<MonthKey, number> = {} as any;
     MONTHS.forEach((m) => {
-      defaults[m] =
-        current[m] !== undefined
-          ? current[m]!
-          : ['Januari', 'Februari', 'Maret', 'April', 'Mei'].includes(m)
-          ? 60000
-          : 70000;
+      defaults[m] = getBaseRateForMonth(m, profile, selectedRatesYear);
     });
     return defaults;
   });
@@ -127,7 +126,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
   const [isDriveConfirmModalOpen, setIsDriveConfirmModalOpen] = useState(false);
 
-  // Synchronize form when parent profile changes
+  // Synchronize form when parent profile or selectedRatesYear changes
   useEffect(() => {
     setForm({
       ...profile,
@@ -137,18 +136,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSecPinInput(profile.secretaryPin ? resolveAdminPin(profile.secretaryPin) : '654321');
     setDefaultRateInput(profile.defaultMonthlyRate || 70000);
 
-    const current = profile.monthlyRates || {};
     const defaults: Record<MonthKey, number> = {} as any;
     MONTHS.forEach((m) => {
-      defaults[m] =
-        current[m] !== undefined
-          ? current[m]!
-          : ['Januari', 'Februari', 'Maret', 'April', 'Mei'].includes(m)
-          ? 60000
-          : 70000;
+      defaults[m] = getBaseRateForMonth(m, profile, selectedRatesYear);
     });
     setMonthlyRatesForm(defaults);
-  }, [profile]);
+  }, [profile, selectedRatesYear]);
 
   // New Officer form state
   const [newOfficerRole, setNewOfficerRole] = useState<string>('Ketua RT');
@@ -683,10 +676,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const updatedYearlyRates = {
+                ...(form.yearlyMonthlyRates || {}),
+                [selectedRatesYear]: monthlyRatesForm,
+              };
               const updatedProfile: RTProfile = {
                 ...form,
                 defaultMonthlyRate: defaultRateInput,
-                monthlyRates: monthlyRatesForm,
+                ...(selectedRatesYear === '2026' ? { monthlyRates: monthlyRatesForm } : {}),
+                yearlyMonthlyRates: updatedYearlyRates,
               };
               setForm(updatedProfile);
               onUpdateProfile(updatedProfile);
@@ -752,13 +750,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Grid 12 Months */}
             <div>
-              <label className="block font-bold text-slate-800 text-xs mb-2">
-                Rincian Besaran Iuran Warga Per Bulan (Tahun 2026):
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label className="block font-bold text-slate-800 text-xs">
+                  Rincian Besaran Iuran Warga Per Bulan (Tahun {selectedRatesYear}):
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600">Tahun Tarif:</span>
+                  <select
+                    value={selectedRatesYear}
+                    onChange={(e) => setSelectedRatesYear(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 font-bold text-slate-900 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {availableRatesYears.map((y) => (
+                      <option key={y} value={y}>
+                        Tahun {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {MONTHS.map((m, idx) => {
-                  const currentRate = monthlyRatesForm[m] ?? (idx < 5 ? 60000 : 70000);
+                  const currentRate = monthlyRatesForm[m] ?? getBaseRateForMonth(m, profile, selectedRatesYear);
                   return (
                     <div
                       key={m}
@@ -1018,7 +1032,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         required
                         value={newOfficerName}
                         onChange={(e) => setNewOfficerName(e.target.value)}
-                        placeholder="Contoh: Bpk. Hendra Cahyono"
+                        placeholder="Contoh: Hendra Cahyono"
                         className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-800 focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>
@@ -1297,7 +1311,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  placeholder="Contoh: Bpk. Hendra Cahyono"
+                  placeholder="Contoh: Hendra Cahyono"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
                 />
               </div>
@@ -1550,7 +1564,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Seluruh perubahan dan catatan baru akan digantikan kembali ke konfigurasi awal (September 2026). Tindakan ini tidak dapat dibatalkan.
+              Seluruh perubahan dan catatan baru akan digantikan kembali ke konfigurasi bawaan awal sistem. Tindakan ini tidak dapat dibatalkan.
             </p>
 
             <div className="flex items-center justify-end gap-3 pt-3">

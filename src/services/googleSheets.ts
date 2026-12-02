@@ -1,5 +1,5 @@
 import { Resident, CashTransaction, RTProfile, MONTHS } from '../types';
-import { getCleanRtRwTitle, getMemberName } from '../utils/formatters';
+import { getCleanRtRwTitle, getMemberName, getCurrentYearJakarta, getResidentPaymentsForYear } from '../utils/formatters';
 
 export interface SyncResult {
   spreadsheetId: string;
@@ -20,8 +20,11 @@ export const syncToGoogleSheets = async (
   profile: RTProfile,
   residents: Resident[],
   transactions: CashTransaction[],
-  existingSpreadsheetId?: string | null
+  existingSpreadsheetId?: string | null,
+  targetYear?: string
 ): Promise<SyncResult> => {
+  const year = targetYear || getCurrentYearJakarta();
+  const duesSheetTitle = `Iuran Warga ${year}`;
   let spreadsheetId = existingSpreadsheetId;
   let spreadsheetUrl = '';
 
@@ -31,7 +34,7 @@ export const syncToGoogleSheets = async (
   };
 
   const targetSheetTitles = [
-    'Iuran Warga 2026',
+    duesSheetTitle,
     'Buku Kas Transaksi',
     'Ringkasan Bulanan',
     'Data Warga & KK',
@@ -40,7 +43,7 @@ export const syncToGoogleSheets = async (
 
   // If no existing spreadsheet, create a new one with 5 sheets
   if (!spreadsheetId) {
-    const title = `Buku Kas, Iuran & Program Kerja ${getCleanRtRwTitle(profile)} - Th 2026`;
+    const title = `Buku Kas, Iuran & Program Kerja ${getCleanRtRwTitle(profile)} - Th ${year}`;
     const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
       method: 'POST',
       headers,
@@ -49,7 +52,7 @@ export const syncToGoogleSheets = async (
           title,
         },
         sheets: [
-          { properties: { title: 'Iuran Warga 2026', gridProperties: { frozenRowCount: 2 } } },
+          { properties: { title: duesSheetTitle, gridProperties: { frozenRowCount: 2 } } },
           { properties: { title: 'Buku Kas Transaksi', gridProperties: { frozenRowCount: 1 } } },
           { properties: { title: 'Ringkasan Bulanan', gridProperties: { frozenRowCount: 1 } } },
           { properties: { title: 'Data Warga & KK', gridProperties: { frozenRowCount: 1 } } },
@@ -101,9 +104,9 @@ export const syncToGoogleSheets = async (
     }
   }
 
-  // 1. Prepare Data for Sheet "Iuran Warga 2026"
+  // 1. Prepare Data for Sheet "Iuran Warga {year}"
   const duesRows: (string | number)[][] = [
-    [`REKAP IURAN RUTIN WARGA ${getCleanRtRwTitle(profile).toUpperCase()} TAHUN 2026`],
+    [`REKAP IURAN RUTIN WARGA ${getCleanRtRwTitle(profile).toUpperCase()} TAHUN ${year}`],
     [
       'NO. RMH',
       'NAMA WARGA',
@@ -126,8 +129,9 @@ export const syncToGoogleSheets = async (
 
   residents.forEach((r) => {
     let totalPaid = 0;
+    const yearPayments = getResidentPaymentsForYear(r, year);
     const monthCols = MONTHS.map((m) => {
-      const p = r.payments[m];
+      const p = yearPayments[m];
       if (p && p.paid) {
         totalPaid += p.amount;
         return formatRupiah(p.amount);
@@ -182,14 +186,15 @@ export const syncToGoogleSheets = async (
   MONTHS.forEach((m) => {
     let totalMonthDues = 0;
     residents.forEach((r) => {
-      if (r.payments[m]?.paid) {
-        totalMonthDues += r.payments[m]!.amount;
+      const yearPayments = getResidentPaymentsForYear(r, year);
+      if (yearPayments[m]?.paid) {
+        totalMonthDues += yearPayments[m]!.amount;
       }
     });
 
-    // Match expense transactions for this month (approx based on month number)
+    // Match expense transactions for this month
     const monthIdx = MONTHS.indexOf(m) + 1;
-    const monthStr = monthIdx < 10 ? `2026-0${monthIdx}` : `2026-${monthIdx}`;
+    const monthStr = monthIdx < 10 ? `${year}-0${monthIdx}` : `${year}-${monthIdx}`;
     
     const monthExpenses = transactions
       .filter((t) => t.type === 'KELUAR' && t.date.startsWith(monthStr))
@@ -295,7 +300,7 @@ export const syncToGoogleSheets = async (
     valueInputOption: 'USER_ENTERED',
     data: [
       {
-        range: "'Iuran Warga 2026'!A1:P" + duesRows.length,
+        range: `'${duesSheetTitle}'!A1:P` + duesRows.length,
         values: duesRows,
       },
       {

@@ -17,7 +17,7 @@ import {
   Percent,
 } from 'lucide-react';
 import { Resident, RTProfile, FamilyMemberItem } from '../types';
-import { formatRupiah, getBaseRateForMonth, getWhatsAppUrl, getMemberName, getMemberNik, getMemberPhone, getMemberRelation } from '../utils/formatters';
+import { formatRupiah, getBaseRateForMonth, getWhatsAppUrl, getMemberName, getMemberNik, getMemberPhone, getMemberRelation, getCurrentMonthJakarta, getCurrentYearJakarta } from '../utils/formatters';
 import { CurrencyInput } from './CurrencyInput';
 
 interface ResidentFormModalProps {
@@ -27,6 +27,7 @@ interface ResidentFormModalProps {
   resident: Resident | null;
   profile?: RTProfile;
   canEditDues?: boolean;
+  year?: string;
 }
 
 export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
@@ -36,6 +37,7 @@ export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
   resident,
   profile,
   canEditDues = true,
+  year,
 }) => {
   const [activeTab, setActiveTab] = useState<'house' | 'id' | 'family' | 'dues'>('house');
 
@@ -192,7 +194,9 @@ export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
     setOtherFamilyMembers(otherFamilyMembers.filter((_, i) => i !== index));
   };
 
-  const standardMonthlyRate = getBaseRateForMonth('Oktober', profile);
+  const activeRateYear = year || getCurrentYearJakarta();
+  const activeRateMonth = getCurrentMonthJakarta();
+  const standardMonthlyRate = getBaseRateForMonth(activeRateMonth, profile, activeRateYear);
   const isCustomRateSet = customMonthlyRate !== '' && Number(customMonthlyRate) >= 0;
   const calculatedFinalRate = isCustomRateSet ? Number(customMonthlyRate) : standardMonthlyRate;
 
@@ -354,7 +358,7 @@ export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={isVacant ? 'Contoh: Bpk. Budi (Pemilik Rumah)' : 'Contoh: Rian Amirul Hakim'}
+                    placeholder={isVacant ? 'Contoh: Budi (Pemilik Rumah)' : 'Contoh: Rian Amirul Hakim'}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs font-semibold focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -446,7 +450,7 @@ export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
           {activeTab === 'id' && (
             <div className="space-y-3.5">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 leading-relaxed">
-                Nomor KTP & Nomor KK digunakan untuk arsip pendataan sensus RT resmi. Data disimpan aman di peramban dan sinkronisasi Google Sheets.
+                Nomor KTP & Nomor KK digunakan untuk arsip pendataan sensus RT. Data disimpan aman di peramban dan sinkronisasi Google Sheets.
               </div>
 
               <div>
@@ -708,7 +712,7 @@ export const ResidentFormModal: React.FC<ResidentFormModalProps> = ({
                             handleAddOtherMember();
                           }
                         }}
-                        placeholder="Contoh: Bpk. Sugeng"
+                        placeholder="Contoh Hendra Cahyono"
                         className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>

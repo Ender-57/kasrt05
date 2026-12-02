@@ -36,7 +36,7 @@ import {
   MONTHS,
   MonthKey,
 } from '../types';
-import { formatRupiah, formatDateIndo, formatAttachmentFileName, getTodayJakarta, formatDateTimeJakarta, formatDateJakarta, getCleanRtRwTitle, getCleanProfileName } from '../utils/formatters';
+import { formatRupiah, formatDateIndo, formatAttachmentFileName, getTodayJakarta, formatDateTimeJakarta, formatDateJakarta, getCleanRtRwTitle, getCleanProfileName, getAvailableYears } from '../utils/formatters';
 import { uploadFileToGoogleDrive } from '../services/googleDrive';
 import { getAccessToken, googleSignIn } from '../services/auth';
 import { CashReceiptModal } from './CashReceiptModal';
@@ -151,6 +151,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
     }
   }, []);
 
+  const availableYears = useMemo(
+    () => getAvailableYears(transactions, undefined, true),
+    [transactions]
+  );
+
   // Period filter states
   const [periodType, setPeriodType] = useState<PeriodType>('SEMUA');
   const [selectedYear, setSelectedYear] = useState<string>(currentPeriod.year);
@@ -249,6 +254,24 @@ export const Cashbook: React.FC<CashbookProps> = ({
     return transactions.filter((tx) => tx.category === 'Gaji & Honor');
   }, [transactions]);
 
+  const availableSalaryMonths = useMemo(() => {
+    const list: string[] = [];
+    const seen = new Set<string>();
+    availableYears.forEach((y) => {
+      MONTHS.forEach((m) => {
+        const label = `${m} ${y}`;
+        if (!seen.has(label)) {
+          seen.add(label);
+          list.push(label);
+        }
+      });
+    });
+    if (salaryMonth && !seen.has(salaryMonth)) {
+      list.unshift(salaryMonth);
+    }
+    return list;
+  }, [availableYears, salaryMonth]);
+
   const salaryStats = useMemo(() => {
     let baseTotal = 0;
     let deductionTotal = 0;
@@ -271,7 +294,12 @@ export const Cashbook: React.FC<CashbookProps> = ({
     if (tx) {
       setEditingSalaryTx(tx);
       setSalaryRecipient(tx.salaryRecipient || tx.description);
-      setSalaryMonth(tx.salaryMonth || 'September 2026');
+      const txMonthIdx = tx.date ? parseInt(tx.date.slice(5, 7), 10) - 1 : -1;
+      const fallbackSalaryMonth =
+        tx.date && txMonthIdx >= 0 && txMonthIdx < MONTHS.length
+          ? `${MONTHS[txMonthIdx]} ${tx.date.slice(0, 4)}`
+          : `${currentPeriod.monthName} ${currentPeriod.year}`;
+      setSalaryMonth(tx.salaryMonth || fallbackSalaryMonth);
       setSalaryBase(tx.salaryBase || tx.amount);
       setSalaryDeduction(tx.salaryDeduction || '');
       setSalaryDeductionType(tx.salaryDeductionType || 'LAINNYA');
@@ -514,7 +542,8 @@ export const Cashbook: React.FC<CashbookProps> = ({
     };
 
     drawRow(rowStartY, 'Telah Dibayarkan Kepada', tx.salaryRecipient || tx.description, true);
-    drawRow(rowStartY + rowSpacing, 'Untuk Pembayaran', `Pembayaran Gaji / Honorarium bulan ${tx.salaryMonth || 'September 2026'}`);
+    const receiptSalaryMonth = tx.salaryMonth || `${currentPeriod.monthName} ${tx.date?.slice(0, 4) || currentPeriod.year}`;
+    drawRow(rowStartY + rowSpacing, 'Untuk Pembayaran', `Pembayaran Gaji / Honorarium bulan ${receiptSalaryMonth}`);
 
     const baseAmount = tx.salaryBase || tx.amount;
     const deductionAmount = tx.salaryDeduction || 0;
@@ -1156,7 +1185,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
           </div>
 
           <div class="system-note">
-            Laporan Buku Kas resmi warga RT. Dicatat secara transparan, otomatis, dan real-time di Aplikasi Buku Kas RT.
+            Laporan Buku Kas warga RT. Dicatat secara transparan, otomatis, dan real-time di Aplikasi Buku Kas RT.
           </div>
 
           <script>
@@ -1939,7 +1968,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                📅 Tahunan (2026)
+                📅 Tahunan ({selectedYear})
               </button>
               <button
                 type="button"
@@ -1997,8 +2026,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
                     onChange={(e) => setSelectedYear(e.target.value)}
                     className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                   >
-                    <option value="2026">Tahun 2026</option>
-                    <option value="2025">Tahun 2025</option>
+                    {[...availableYears].reverse().map((y) => (
+                      <option key={y} value={y}>
+                        Tahun {y}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}
@@ -2012,7 +2044,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
                       onChange={(e) => setSelectedYear(e.target.value)}
                       className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                     >
-                      <option value="2026">2026</option>
+                      {[...availableYears].reverse().map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2041,7 +2077,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
                       onChange={(e) => setSelectedYear(e.target.value)}
                       className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                     >
-                      <option value="2026">2026</option>
+                      {[...availableYears].reverse().map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2556,7 +2596,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
                             {tx.notes && <p className="text-[10px] text-slate-400 font-normal">{tx.notes}</p>}
                           </td>
                           <td className="py-3 px-3 border-r border-slate-100 text-center font-bold text-blue-900">
-                            {tx.salaryMonth || 'September 2026'}
+                            {tx.salaryMonth || `${currentPeriod.monthName} ${tx.date?.slice(0, 4) || currentPeriod.year}`}
                           </td>
                           <td className="py-3 px-3.5 border-r border-slate-100 text-right font-mono text-slate-700">
                             {formatRupiah(displayBase)}
@@ -2750,18 +2790,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
                     onChange={(e) => setSalaryMonth(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                   >
-                    <option value="Januari 2026">Januari 2026</option>
-                    <option value="Februari 2026">Februari 2026</option>
-                    <option value="Maret 2026">Maret 2026</option>
-                    <option value="April 2026">April 2026</option>
-                    <option value="Mei 2026">Mei 2026</option>
-                    <option value="Juni 2026">Juni 2026</option>
-                    <option value="Juli 2026">Juli 2026</option>
-                    <option value="Agustus 2026">Agustus 2026</option>
-                    <option value="September 2026">September 2026</option>
-                    <option value="Oktober 2026">Oktober 2026</option>
-                    <option value="November 2026">November 2026</option>
-                    <option value="Desember 2026">Desember 2026</option>
+                    {availableSalaryMonths.map((label) => (
+                      <option key={label} value={label}>
+                        {label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -3142,7 +3175,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
                   rows={2}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Contoh: Honor petugas kebersihan & angkut sampah bulan September 2026"
+                  placeholder={`Contoh: Honor petugas kebersihan & angkut sampah bulan ${currentPeriod.monthName} ${currentPeriod.year}`}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -3322,7 +3355,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
                     type="text"
                     value={formRecordedBy}
                     onChange={(e) => setFormRecordedBy(e.target.value)}
-                    placeholder="Contoh: Bpk. Hendra Cahyono (Bendahara)"
+                    placeholder="Contoh: Hendra Cahyono (Bendahara)"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -3432,7 +3465,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
                   required
                   value={formDebtPersonName}
                   onChange={(e) => setFormDebtPersonName(e.target.value)}
-                  placeholder="Contoh: Bpk. Rosam"
+                  placeholder="Contoh: Rosam"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                 />
               </div>

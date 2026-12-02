@@ -459,7 +459,7 @@ export const ResidentsDirectory: React.FC<ResidentsDirectoryProps> = ({
           </div>
 
           <div class="system-note">
-            Laporan kependudukan resmi RT. Dicatat secara transparan, aman, dan akuntabel di Aplikasi Buku Kas RT.
+            Laporan kependudukan RT. Dicatat secara transparan, aman, dan akuntabel di Aplikasi Buku Kas RT.
           </div>
 
           <script>

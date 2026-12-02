@@ -1,23 +1,36 @@
 import { Resident, CashTransaction, MonthKey, MONTHS, RTProfile } from '../types';
-import { formatRupiah, getRateForResidentMonth } from './formatters';
+import {
+  BASE_APP_YEAR,
+  formatRupiah,
+  getCumulativeArrearsSummary,
+  getCurrentMonthJakarta,
+  getCurrentYearJakarta,
+  getRateForResidentMonth,
+  getResidentPaymentsForYear,
+  updateResidentPaymentsForYear,
+} from './formatters';
 
 /**
  * Redistributes payments for a resident that share the same receipt number
- * so that they match the monthly rates.
+ * so that they match the monthly rates for the given year.
  */
 export const redistributeResidentPayments = (
   resident: Resident,
-  profile?: RTProfile
+  profile?: RTProfile,
+  year: string = BASE_APP_YEAR
 ): { resident: Resident; changed: boolean } => {
-  const cloned = JSON.parse(JSON.stringify(resident)) as Resident;
+  let cloned = JSON.parse(JSON.stringify(resident)) as Resident;
   let changed = false;
 
-  if (!cloned.payments) return { resident: cloned, changed: false };
+  const yearPayments = { ...getResidentPaymentsForYear(cloned, year) };
+  if (!yearPayments || Object.keys(yearPayments).length === 0) {
+    return { resident: cloned, changed: false };
+  }
 
   // Group payments by receiptNo
   const receiptGroups = new Map<string, Array<{ month: MonthKey; amount: number }>>();
-  
-  Object.entries(cloned.payments).forEach(([m, p]) => {
+
+  Object.entries(yearPayments).forEach(([m, p]) => {
     if (p && p.paid && p.receiptNo) {
       const group = receiptGroups.get(p.receiptNo) || [];
       group.push({ month: m as MonthKey, amount: p.amount });
@@ -26,21 +39,20 @@ export const redistributeResidentPayments = (
   });
 
   // For each group with > 1 payments
-  receiptGroups.forEach((items, receiptNo) => {
+  receiptGroups.forEach((items) => {
     if (items.length <= 1) return;
 
     // Check if the amounts are evenly divided (all equal or very close due to rounding)
     const firstAmount = items[0].amount;
-    const isEvenlyDivided = items.every(item => Math.abs(item.amount - firstAmount) <= 5);
+    const isEvenlyDivided = items.every((item) => Math.abs(item.amount - firstAmount) <= 5);
 
     if (!isEvenlyDivided) return;
 
     // Let's check if the standard rates for these months are different
-    // For example, Jan-Mei (60k) vs Jun-Des (70k)
-    const months = items.map(item => item.month);
-    const rates = months.map(m => getRateForResidentMonth(cloned, m, profile));
+    const months = items.map((item) => item.month);
+    const rates = months.map((m) => getRateForResidentMonth(cloned, m, profile, year));
     const firstRate = rates[0];
-    const hasDifferentRates = rates.some(r => r !== firstRate);
+    const hasDifferentRates = rates.some((r) => r !== firstRate);
 
     if (!hasDifferentRates) return;
 
@@ -51,12 +63,10 @@ export const redistributeResidentPayments = (
     const sortedMonths = [...months].sort((a, b) => MONTHS.indexOf(a) - MONTHS.indexOf(b));
 
     // Calculate standard rates
-    const monthRates = sortedMonths.map(m => {
-      const rate = getRateForResidentMonth(cloned, m, profile);
+    const monthRates = sortedMonths.map((m) => {
+      const rate = getRateForResidentMonth(cloned, m, profile, year);
       return { month: m, rate };
     });
-
-    const totalRate = monthRates.reduce((sum, item) => sum + item.rate, 0);
 
     // Redistribute
     let remaining = totalReceiptAmount;
@@ -79,7 +89,7 @@ export const redistributeResidentPayments = (
 
     // Check if the redistribution actually changes the amounts
     let isDifferent = false;
-    items.forEach(item => {
+    items.forEach((item) => {
       const newAmt = newAmounts.get(item.month) || 0;
       if (newAmt !== item.amount) {
         isDifferent = true;
@@ -88,11 +98,15 @@ export const redistributeResidentPayments = (
 
     if (isDifferent) {
       // Apply the redistribution
-      sortedMonths.forEach(m => {
-        if (cloned.payments[m]) {
-          cloned.payments[m]!.amount = newAmounts.get(m) || 0;
+      sortedMonths.forEach((m) => {
+        if (yearPayments[m]) {
+          yearPayments[m] = {
+            ...yearPayments[m]!,
+            amount: newAmounts.get(m) || 0,
+          };
         }
       });
+      cloned = updateResidentPaymentsForYear(cloned, year, yearPayments);
       changed = true;
     }
   });
@@ -103,12 +117,13 @@ export const redistributeResidentPayments = (
 /**
  * Scans the database for any mismatches where a transaction is recorded in the cashbook (Buku Kas)
  * but the corresponding resident's iuran payment status (Iuran Warga) is not updated.
- * Returns the list of updated residents and the count of healed payment records.
+ * Supports multi-year transactions (2026, 2027, dst.).
  */
 export const runSelfHealing = (
   residents: Resident[],
   transactions: CashTransaction[],
-  profile?: RTProfile
+  profile?: RTProfile,
+  activeYear: string = BASE_APP_YEAR
 ): { healedResidents: Resident[]; healedCount: number } => {
   let healedCount = 0;
   const houseNoToResidentMap = new Map<string, Resident>();
@@ -121,6 +136,18 @@ export const runSelfHealing = (
     residents.map((r) => [r.id, JSON.parse(JSON.stringify(r))])
   );
 
+  const currentYear = getCurrentYearJakarta();
+  const recalcArrearsForYear = (res: Resident, targetYear: string): number => {
+    if (res.isVacant) return 0;
+    const cutoff: MonthKey =
+      targetYear === currentYear
+        ? getCurrentMonthJakarta()
+        : Number(targetYear) < Number(currentYear)
+        ? 'Desember'
+        : 'Januari';
+    return getCumulativeArrearsSummary(res, profile, cutoff, targetYear).totalArrears;
+  };
+
   // We only look at income transactions in the "Iuran Warga" category
   const duesTransactions = transactions.filter(
     (tx) => tx.type === 'MASUK' && tx.category === 'Iuran Warga'
@@ -128,25 +155,26 @@ export const runSelfHealing = (
 
   duesTransactions.forEach((tx) => {
     const desc = tx.description || '';
-    
+
     // 1. Find the resident house number from description
-    // Standard template: "Iuran warga No. 376 (Supartono) - Bulan Oktober 2026"
-    // Let's use a regex to extract the house number following "No."
     const houseNoMatch = desc.match(/No\.\s*([^\s(]+)/i);
     if (!houseNoMatch) return;
-    
+
     const houseNo = houseNoMatch[1].trim();
     const resident = houseNoToResidentMap.get(houseNo);
     if (!resident) return;
 
-    // Get the cloned resident record
-    const clonedResident = updatedResidentsMap.get(resident.id);
+    let clonedResident = updatedResidentsMap.get(resident.id);
     if (!clonedResident) return;
 
-    // 2. Identify which months are mentioned in the description
+    // 2. Identify target year from description (e.g. "Bulan Januari 2027") or tx.date
+    const descYearMatch = desc.match(/\b(20\d{2})\b/);
+    const dateYear = tx.date && /^\d{4}/.test(tx.date) ? tx.date.slice(0, 4) : '';
+    const txYear = descYearMatch?.[1] || dateYear || BASE_APP_YEAR;
+
+    // 3. Identify which months are mentioned in the description
     const foundMonths: MonthKey[] = [];
     MONTHS.forEach((m) => {
-      // Case-insensitive search for month name as a discrete word or part of month description
       const regex = new RegExp(`\\b${m}\\b`, 'i');
       if (regex.test(desc)) {
         foundMonths.push(m);
@@ -155,24 +183,22 @@ export const runSelfHealing = (
 
     if (foundMonths.length === 0) return;
 
-    // 3. For each found month, ensure it is marked as paid
+    // 4. For each found month in txYear, ensure it is marked as paid
     const perMonthAmount = Math.round(tx.amount / foundMonths.length);
+    const yearPayments = { ...getResidentPaymentsForYear(clonedResident, txYear) };
     let residentChanged = false;
 
     foundMonths.forEach((m) => {
-      if (!clonedResident.payments) {
-        clonedResident.payments = {};
-      }
-
-      const payment = clonedResident.payments[m];
+      const payment = yearPayments[m];
       if (!payment || !payment.paid) {
-        clonedResident.payments[m] = {
+        const fallbackRate = getRateForResidentMonth(clonedResident!, m, profile, txYear);
+        yearPayments[m] = {
           paid: true,
-          amount: payment?.amount || perMonthAmount || 70000,
+          amount: payment?.amount || perMonthAmount || fallbackRate,
           paidAt: tx.date,
           receiptNo: tx.receiptNumber || `KW-AUTO-${tx.id.slice(-4)}`,
           note: payment?.note || 'Sinkronisasi Otomatis Kas',
-          paymentMethod: 'Tunai', // Fallback
+          paymentMethod: 'Tunai',
         };
         residentChanged = true;
         healedCount++;
@@ -180,49 +206,41 @@ export const runSelfHealing = (
     });
 
     if (residentChanged) {
-      // Recalculate arrears
-      let arrears = 0;
-      MONTHS.forEach((m) => {
-        if (!clonedResident.isVacant) {
-          const p = clonedResident.payments[m];
-          if (!p || !p.paid) {
-            const rate = getRateForResidentMonth(clonedResident, m, profile);
-            arrears += rate;
-          }
-        }
-      });
-
+      clonedResident = updateResidentPaymentsForYear(clonedResident, txYear, yearPayments);
+      const arrears = recalcArrearsForYear(clonedResident, activeYear);
       clonedResident.arrearsAmount = arrears;
       clonedResident.arrearsStatusText = arrears === 0 ? 'LUNAS' : formatRupiah(arrears);
       updatedResidentsMap.set(clonedResident.id, clonedResident);
     }
   });
 
-  // 4. Run payment redistribution for all residents (corrects evenly split multi-month iuran)
-  updatedResidentsMap.forEach((clonedResident, id) => {
-    const { resident: redistributed, changed } = redistributeResidentPayments(clonedResident, profile);
-    if (changed) {
-      // Recalculate arrears
-      let arrears = 0;
-      MONTHS.forEach((m) => {
-        if (!redistributed.isVacant) {
-          const p = redistributed.payments[m];
-          const rate = getRateForResidentMonth(redistributed, m, profile);
-          if (!p || !p.paid) {
-            arrears += rate;
-          } else if (p.amount < rate) {
-            arrears += rate - p.amount;
-          }
-        }
-      });
+  // 5. Run payment redistribution across all years present for each resident
+  updatedResidentsMap.forEach((residentItem, id) => {
+    let currentResident = residentItem;
+    const yearsToCheck = new Set<string>([BASE_APP_YEAR, activeYear]);
+    if (currentResident.paymentsByYear) {
+      Object.keys(currentResident.paymentsByYear).forEach((y) => yearsToCheck.add(y));
+    }
 
-      redistributed.arrearsAmount = arrears;
-      redistributed.arrearsStatusText = arrears === 0 ? 'LUNAS' : formatRupiah(arrears);
-      updatedResidentsMap.set(id, redistributed);
-      healedCount++;
+    let anyYearChanged = false;
+    yearsToCheck.forEach((year) => {
+      const { resident: redistributed, changed } = redistributeResidentPayments(currentResident, profile, year);
+      if (changed) {
+        currentResident = redistributed;
+        anyYearChanged = true;
+        healedCount++;
+      }
+    });
+
+    if (anyYearChanged) {
+      const arrears = recalcArrearsForYear(currentResident, activeYear);
+      currentResident.arrearsAmount = arrears;
+      currentResident.arrearsStatusText = arrears === 0 ? 'LUNAS' : formatRupiah(arrears);
+      updatedResidentsMap.set(id, currentResident);
     }
   });
 
   const healedResidents = Array.from(updatedResidentsMap.values());
   return { healedResidents, healedCount };
 };
+

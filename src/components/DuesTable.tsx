@@ -21,10 +21,27 @@ import {
   MessageCircle,
   Printer,
   Share2,
+  Calendar,
 } from 'lucide-react';
-import { toPng } from 'html-to-image';
-import { Resident, MonthKey, MONTHS, RTProfile, CashTransaction, IncidentalDuesProgram } from '../types';
-import { formatRupiah, formatAttachmentFileName, getTodayJakarta, formatDateTimeJakarta, formatDateJakarta, getCleanRtRwTitle, getCurrentMonthJakarta, getRateForResidentMonth, getBaseRateForMonth } from '../utils/formatters';
+import { jsPDF } from 'jspdf';
+import { Resident, MonthKey, MONTHS, RTProfile, CashTransaction, IncidentalDuesProgram, YearlyPaymentsMap } from '../types';
+import {
+  formatRupiah,
+  formatAttachmentFileName,
+  getTodayJakarta,
+  formatDateTimeJakarta,
+  formatDateJakarta,
+  getCleanRtRwTitle,
+  getCurrentMonthJakarta,
+  getCurrentYearJakarta,
+  getAvailableYears,
+  getResidentPaymentsForYear,
+  updateResidentPaymentsForYear,
+  getRateForResidentMonth,
+  getBaseRateForMonth,
+  getCumulativeArrearsSummary,
+  CumulativeArrearsSummary,
+} from '../utils/formatters';
 import { runSelfHealing } from '../utils/selfHealing';
 import { PaymentCorrectionModal } from './PaymentCorrectionModal';
 import { ResidentFormModal } from './ResidentFormModal';
@@ -56,7 +73,8 @@ interface DuesTableProps {
     method: string,
     receiptNo: string,
     date: string,
-    adminFee?: number
+    adminFee?: number,
+    year?: string
   ) => void;
   incidentalPrograms?: IncidentalDuesProgram[];
   onSaveIncidentalProgram?: (program: IncidentalDuesProgram) => Promise<void>;
@@ -82,6 +100,15 @@ export const DuesTable: React.FC<DuesTableProps> = ({
   const [selectedArrearsResident, setSelectedArrearsResident] = useState<Resident | null>(null);
   const [isSharing, setIsSharing] = useState(false);
 
+  const currentYearStr = useMemo(() => getCurrentYearJakarta(), []);
+  const [selectedYear, setSelectedYear] = useState<string>(() =>
+    Number(currentYearStr) >= 2026 ? currentYearStr : '2026'
+  );
+  const availableYears = useMemo(
+    () => getAvailableYears(transactions, residents, false, profile),
+    [transactions, residents, profile]
+  );
+
   const handleCopyBankNo = () => {
     const accountNo = profile.bankAccountNo || '1030013542580';
     navigator.clipboard.writeText(accountNo);
@@ -89,116 +116,337 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     setTimeout(() => setCopiedBankNo(false), 2000);
   };
 
-  const handleShareWhatsApp = async (resident: Resident, totalArrears: number, unpaidMonths: any[]) => {
+  const [pdfShareNotice, setPdfShareNotice] = useState<{
+    fileName: string;
+    waUrl: string;
+    pdfUrl: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setPdfShareNotice((prev) => {
+      if (prev?.pdfUrl) URL.revokeObjectURL(prev.pdfUrl);
+      return null;
+    });
+  }, [selectedArrearsResident]);
+
+  const handleShareWhatsApp = async (resident: Resident, summary: CumulativeArrearsSummary) => {
     setIsSharing(true);
-    let blob: Blob | null = null;
-    let dataUrl = '';
-    
-    try {
-      const element = document.getElementById('arrears-card-to-capture');
-      if (element) {
-        const originalStyle = element.style.cssText;
-        element.style.padding = '24px';
-        element.style.width = '420px';
-        element.style.minHeight = '560px';
-        element.style.aspectRatio = '3/4';
-        element.style.maxWidth = '100%';
-        element.style.borderRadius = '16px';
-        element.style.backgroundColor = '#ffffff';
-        element.style.display = 'flex';
-        element.style.flexDirection = 'column';
-        element.style.justifyContent = 'space-between';
+    const totalArrears = summary.totalArrears;
+    const unpaidMonths = summary.items;
+    const periodLabel =
+      Number(selectedYear) > 2026
+        ? `Akumulasi 2026 s.d. ${cutoffMonth} ${selectedYear}`
+        : `s.d. ${cutoffMonth} ${selectedYear}`;
 
-        dataUrl = await toPng(element, {
-          backgroundColor: '#ffffff',
-          style: {
-            transform: 'scale(1)',
-            borderRadius: '16px',
-            width: '420px',
-            minHeight: '560px',
-            aspectRatio: '3/4',
-          },
-          cacheBust: true,
-        });
+    const safeName = resident.name.replace(/[^a-zA-Z0-9\s_-]/g, '').trim().replace(/\s+/g, '_');
+    const safeHouse = resident.houseNo.replace(/[^a-zA-Z0-9_-]/g, '');
+    const pdfFileName = `Tagihan_Iuran_No_${safeHouse}_${safeName || 'Warga'}.pdf`;
 
-        element.style.cssText = originalStyle;
-
-        const resBlob = await fetch(dataUrl);
-        blob = await resBlob.blob();
-
-        // Copy to clipboard if supported
-        if (navigator.clipboard && navigator.clipboard.write) {
-          try {
-            await navigator.clipboard.write([
-              new ClipboardItem({
-                'image/png': blob,
-              }),
-            ]);
-            console.log('Image copied to clipboard successfully.');
-          } catch (clipErr) {
-            console.warn('Clipboard copy failed:', clipErr);
-          }
-        }
-      }
-    } catch (error) {
-      console.error('Error generating billing image:', error);
-    } finally {
-      setIsSharing(false);
-    }
-
-    const unpaidMonthsStr = unpaidMonths.map((u) => u.month).join(', ');
+    const unpaidMonthsStr = unpaidMonths.map((u) => u.label).join(', ');
     const waMessage =
       `📢 *PENGINGAT PEMBAYARAN IURAN WARGA RT ${profile.rtNumber}*\n\n` +
       `Yth. Bapak/Ibu *${resident.name}* (Rumah No. *${resident.houseNo}*),\n\n` +
-      `Kami sampaikan pesan pengingat iuran rutin bulanan warga s.d. bulan *${cutoffMonth} 2026*:\n` +
+      `Berikut kami kirimkan rincian tagihan iuran rutin bulanan warga (*${periodLabel}*):\n` +
       `• *Nama Warga:* ${resident.name}\n` +
       `• *Total Tunggakan:* *${formatRupiah(totalArrears)}*\n` +
-      `• *Bulan Tunggakan:* ${unpaidMonthsStr}\n\n` +
+      (summary.priorYearsArrears > 0
+        ? `  _(Tahun Sebelumnya: ${formatRupiah(summary.priorYearsArrears)} | Tahun ${selectedYear}: ${formatRupiah(summary.currentYearArrears)})_\n`
+        : '') +
+      `• *Rincian Bulan:* ${unpaidMonthsStr}\n\n` +
       `Mohon agar segera melakukan pembayaran transfer ke rekening Bendahara RT:\n` +
       `• *Bank:* ${profile.bankName || 'Mandiri'}\n` +
       `• *No. Rekening:* *${profile.bankAccountNo || '1030013542580'}*\n` +
       `• *Atas Nama:* ${profile.bankAccountHolder || profile.treasurerName || 'Bendahara RT'}\n\n` +
-      `Terima kasih banyak atas kerja sama, partisipasi, dan kepedulian Anda dalam menjaga kenyamanan lingkungan kita bersama. 🙏✨`;
-
-    // Try sharing via native sharing if possible
-    let sharedNatively = false;
-    if (blob) {
-      const file = new File([blob], `Tagihan_Iuran_No_${resident.houseNo}_${resident.name}.png`, { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: `Rincian Tunggakan - Rumah No. ${resident.houseNo}`,
-            text: waMessage,
-          });
-          sharedNatively = true;
-        } catch (shareErr) {
-          console.warn('Native share cancelled or failed:', shareErr);
-        }
-      }
-    }
+      `_(Terlampir file PDF kartu tagihan resmi sebagai rincian)_\n` +
+      `Terima kasih banyak atas kerja sama dan partisipasi Anda demi kenyamanan lingkungan kita bersama. 🙏✨`;
 
     const cleanPhone = resident.phone ? resident.phone.replace(/\D/g, '') : '';
     const formattedPhone = cleanPhone
-      ? (cleanPhone.startsWith('0') ? '62' + cleanPhone.slice(1) : cleanPhone)
+      ? cleanPhone.startsWith('0')
+        ? '62' + cleanPhone.slice(1)
+        : cleanPhone.startsWith('8')
+        ? '62' + cleanPhone
+        : cleanPhone
       : '';
 
     const waUrl = formattedPhone
       ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(waMessage)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(waMessage)}`;
 
-    if (!sharedNatively) {
-      if (dataUrl) {
-        const link = document.createElement('a');
-        link.download = `Tagihan_Iuran_No_${resident.houseNo}_${resident.name}.png`;
-        link.href = dataUrl;
-        link.click();
-      }
-      alert(
-        "Gambar Kartu Tagihan Rincian Tunggakan berhasil diunduh dan otomatis disalin ke clipboard Anda!\n\n" +
-        "Sistem akan mengarahkan Anda ke WhatsApp. Silakan pilih kontak/chat warga tersebut lalu Tempel (Paste/Ctrl+V) gambar rincian tunggakan ini."
+    let pdfBlob: Blob | null = null;
+    let pdfUrl = '';
+
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = 210;
+      const margin = 16;
+      const contentWidth = pageWidth - margin * 2;
+      const rtTitle = getCleanRtRwTitle(profile).toUpperCase();
+      const treasurerOfficer = profile.officers?.find((o) => o.role.toLowerCase().includes('bendahara'));
+      const treasurerName = treasurerOfficer?.name || profile.treasurerName || 'Bendahara RT';
+
+      // Top Official Banner
+      doc.setFillColor(6, 95, 70); // emerald-800
+      doc.rect(0, 0, pageWidth, 32, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('KARTU TAGIHAN & PENGINGAT IURAN WARGA', pageWidth / 2, 13, { align: 'center' });
+      doc.setFontSize(10.5);
+      doc.text(rtTitle, pageWidth / 2, 20, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(209, 250, 229);
+      doc.text(
+        `Desa ${profile.subdistrict || 'Satriajaya'}, Kec. ${profile.district || 'Tambun Utara'}, ${profile.city || 'Kab. Bekasi'}`,
+        pageWidth / 2,
+        26.5,
+        { align: 'center' }
       );
-      window.open(waUrl, '_blank');
+
+      let y = 40;
+
+      // Resident & Period Info Card
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(margin, y, contentWidth, 22, 3, 3, 'FD');
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text('NAMA WARGA / KEPALA KELUARGA', margin + 5, y + 6);
+      doc.text('PERIODE TAGIHAN', margin + contentWidth / 2 + 4, y + 6);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${resident.name} (Rumah No. ${resident.houseNo})`, margin + 5, y + 12);
+      doc.text(periodLabel, margin + contentWidth / 2 + 4, y + 12);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Tanggal Cetak: ${formatDateJakarta(new Date())}`, margin + 5, y + 18);
+      if (resident.phone) {
+        doc.text(`No. HP/WA: ${resident.phone}`, margin + contentWidth / 2 + 4, y + 18);
+      }
+
+      y += 28;
+
+      // Total Tunggakan Highlight Box
+      const boxHeight = summary.priorYearsArrears > 0 ? 31 : 25;
+      doc.setFillColor(255, 251, 235);
+      doc.setDrawColor(245, 158, 11);
+      doc.roundedRect(margin, y, contentWidth, boxHeight, 3, 3, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(146, 64, 14);
+      doc.text(`TOTAL TUNGGAKAN (${periodLabel.toUpperCase()})`, pageWidth / 2, y + 6.5, { align: 'center' });
+
+      doc.setFontSize(18);
+      doc.setTextColor(180, 83, 9);
+      doc.text(formatRupiah(totalArrears), pageWidth / 2, y + 15.5, { align: 'center' });
+
+      doc.setFontSize(8.5);
+      doc.setTextColor(120, 53, 15);
+      doc.text(`${unpaidMonths.length} Bulan Belum Lunas`, pageWidth / 2, y + 21.5, { align: 'center' });
+
+      if (summary.priorYearsArrears > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.text(
+          `Rincian: Tahun Sebelumnya ${formatRupiah(summary.priorYearsArrears)}  |  Tahun ${selectedYear} ${formatRupiah(summary.currentYearArrears)}`,
+          pageWidth / 2,
+          y + 27.5,
+          { align: 'center' }
+        );
+      }
+
+      y += boxHeight + 8;
+
+      // Table Title
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text('RINCIAN BULAN BELUM DIBAYAR', margin, y);
+      y += 3;
+
+      const drawTableHeader = (startY: number) => {
+        doc.setFillColor(4, 120, 87);
+        doc.rect(margin, startY, contentWidth, 8, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(255, 255, 255);
+        doc.text('NO', margin + 4, startY + 5.5);
+        doc.text('BULAN & TAHUN', margin + 16, startY + 5.5);
+        doc.text('STATUS / KETERANGAN', margin + 72, startY + 5.5);
+        doc.text('TUNGGAKAN', pageWidth - margin - 4, startY + 5.5, { align: 'right' });
+        return startY + 8;
+      };
+
+      y = drawTableHeader(y);
+
+      unpaidMonths.forEach((item, index) => {
+        if (y > 262) {
+          doc.addPage();
+          y = 20;
+          y = drawTableHeader(y);
+        }
+
+        if (index % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(margin, y, contentWidth, 7.5, 'F');
+        }
+        doc.setDrawColor(226, 232, 240);
+        doc.line(margin, y + 7.5, margin + contentWidth, y + 7.5);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(51, 65, 85);
+        doc.text(String(index + 1), margin + 4, y + 5);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(15, 23, 42);
+        doc.text(item.label, margin + 16, y + 5);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(item.paid > 0 ? 180 : 100, item.paid > 0 ? 83 : 116, item.paid > 0 ? 9 : 139);
+        const statusDesc =
+          item.paid > 0
+            ? `Sudah cicil ${formatRupiah(item.paid)} dari ${formatRupiah(item.expected)}`
+            : `Belum dibayar (Tarif ${formatRupiah(item.expected)})`;
+        doc.text(statusDesc, margin + 72, y + 5);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(180, 83, 9);
+        doc.text(formatRupiah(item.arrears), pageWidth - margin - 4, y + 5, { align: 'right' });
+
+        y += 7.5;
+      });
+
+      // Total Row
+      if (y > 258) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.setFillColor(254, 243, 199);
+      doc.rect(margin, y, contentWidth, 8.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(146, 64, 14);
+      doc.text('TOTAL AKUMULASI TUNGGAKAN', margin + 4, y + 5.8);
+      doc.text(formatRupiah(totalArrears), pageWidth - margin - 4, y + 5.8, { align: 'right' });
+
+      y += 16;
+
+      // Bank Transfer Box
+      if (y > 235) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.setFillColor(15, 23, 42);
+      doc.roundedRect(margin, y, contentWidth, 28, 3, 3, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(52, 211, 153);
+      doc.text('PENYALURAN TRANSFER IURAN WARGA', margin + 5, y + 6.5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(255, 255, 255);
+      doc.text(
+        `Bank ${profile.bankName || 'Mandiri'} — No. Rekening: ${profile.bankAccountNo || '1030013542580'}`,
+        margin + 5,
+        y + 14
+      );
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(226, 232, 240);
+      doc.text(
+        `Atas Nama: ${profile.bankAccountHolder || profile.treasurerName || 'Bendahara RT'}`,
+        margin + 5,
+        y + 19.5
+      );
+
+      doc.setFontSize(8);
+      doc.setTextColor(253, 230, 138);
+      doc.text(
+        `* ${profile.bankTransferNote || 'Sertakan Nama dan Nomor Rumah pada Keterangan pada saat transfer'}`,
+        margin + 5,
+        y + 24.5
+      );
+
+      y += 36;
+      if (y > 268) {
+        doc.addPage();
+        y = 22;
+      }
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `* Harap kirimkan bukti transfer via WhatsApp ke Bendahara RT (${treasurerName}) setelah melakukan pembayaran.`,
+        margin,
+        y
+      );
+
+      pdfBlob = doc.output('blob');
+      pdfUrl = URL.createObjectURL(pdfBlob);
+
+      // Attempt native Web Share with PDF file (works on Android/iOS/supported browsers)
+      let sharedNatively = false;
+      const pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: `Tagihan Iuran RT - Rumah No. ${resident.houseNo}`,
+            text: waMessage,
+          });
+          sharedNatively = true;
+        } catch (shareErr: any) {
+          if (shareErr?.name === 'AbortError') {
+            URL.revokeObjectURL(pdfUrl);
+            setIsSharing(false);
+            return;
+          }
+          console.warn('Native PDF share fallback to download + WA:', shareErr);
+        }
+      }
+
+      if (!sharedNatively) {
+        const link = document.createElement('a');
+        link.href = pdfUrl;
+        link.download = pdfFileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setPdfShareNotice({
+          fileName: pdfFileName,
+          waUrl,
+          pdfUrl,
+        });
+
+        // Open WhatsApp Web / App link using anchor click or window.open
+        const waAnchor = document.createElement('a');
+        waAnchor.href = waUrl;
+        waAnchor.target = '_blank';
+        waAnchor.rel = 'noopener noreferrer';
+        document.body.appendChild(waAnchor);
+        waAnchor.click();
+        document.body.removeChild(waAnchor);
+      } else {
+        URL.revokeObjectURL(pdfUrl);
+      }
+    } catch (error) {
+      console.error('Error generating billing PDF:', error);
+    } finally {
+      setIsSharing(false);
     }
   };
 
@@ -214,8 +462,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
 
   const [isSelfHealingSyncing, setIsSelfHealingSyncing] = useState(false);
   const healingSummary = useMemo(() => {
-    return runSelfHealing(residents, transactions);
-  }, [residents, transactions]);
+    return runSelfHealing(residents, transactions, profile, selectedYear);
+  }, [residents, transactions, profile, selectedYear]);
 
   // Quick Payment Modal State
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
@@ -270,56 +518,42 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     return m.slice(0, 3).toUpperCase();
   };
 
-  // Dynamic cutoff month: defaults to current month (e.g. Oktober) and automatically updates when month changes
+  // Dynamic cutoff month: defaults to current month for current year, December for past years, January for future years
   const [cutoffMonth, setCutoffMonth] = useState<MonthKey>(() => getCurrentMonthJakarta());
 
-  // Dynamic calculation of resident arrears based on unpaid months through selected cutoffMonth
-  const calculateArrearsForResident = (
-    r: Resident,
-    paymentsMap: Resident['payments'],
-    targetCutoff: MonthKey = cutoffMonth
-  ): number => {
-    if (r.isVacant) return 0;
-    const cutoffIndex = MONTHS.indexOf(targetCutoff);
-    const monthsToCheck = cutoffIndex >= 0 ? MONTHS.slice(0, cutoffIndex + 1) : MONTHS.slice(0, 9);
-
-    let arrears = 0;
-    monthsToCheck.forEach((m) => {
-      const expectedRate = getRateForResidentMonth(r, m, profile);
-
-      const p = paymentsMap[m];
-      if (!p || !p.paid) {
-        arrears += expectedRate;
-      } else if (p.amount < expectedRate) {
-        arrears += expectedRate - p.amount;
-      }
-    });
-    return arrears;
+  const handleYearChange = (newYear: string) => {
+    setSelectedYear(newYear);
+    const numNew = parseInt(newYear, 10);
+    const numCurr = parseInt(currentYearStr, 10);
+    if (newYear === currentYearStr) {
+      setCutoffMonth(getCurrentMonthJakarta());
+    } else if (!isNaN(numNew) && !isNaN(numCurr) && numNew < numCurr) {
+      setCutoffMonth('Desember');
+    } else {
+      setCutoffMonth('Januari');
+    }
   };
 
-  // Helper for detailed unpaid months breakdown for a resident
-  const getUnpaidMonthsDetails = (r: Resident, targetCutoff: MonthKey = cutoffMonth) => {
-    if (r.isVacant) return [];
-    const cutoffIndex = MONTHS.indexOf(targetCutoff);
-    const monthsToCheck = cutoffIndex >= 0 ? MONTHS.slice(0, cutoffIndex + 1) : MONTHS.slice(0, 9);
+  // Dynamic cumulative calculation of resident arrears from 2026 through selected cutoffMonth & selectedYear
+  const calculateArrearsForResident = (
+    r: Resident,
+    paymentsMap: YearlyPaymentsMap,
+    targetCutoff: MonthKey = cutoffMonth,
+    targetYear: string = selectedYear
+  ): number => {
+    return getCumulativeArrearsSummary(r, profile, targetCutoff, targetYear, {
+      year: targetYear,
+      payments: paymentsMap,
+    }).totalArrears;
+  };
 
-    const result: Array<{ month: MonthKey; expected: number; paid: number; arrears: number }> = [];
-
-    monthsToCheck.forEach((m) => {
-      const expectedRate = getRateForResidentMonth(r, m, profile);
-
-      const p = r.payments[m];
-      const paidAmount = p && p.paid ? p.amount : 0;
-      if (!p || !p.paid || p.amount < expectedRate) {
-        result.push({
-          month: m,
-          expected: expectedRate,
-          paid: paidAmount,
-          arrears: expectedRate - paidAmount,
-        });
-      }
-    });
-    return result;
+  // Helper for detailed cumulative unpaid months breakdown across years (2026 s.d. targetCutoff targetYear)
+  const getUnpaidMonthsDetails = (
+    r: Resident,
+    targetCutoff: MonthKey = cutoffMonth,
+    targetYear: string = selectedYear
+  ) => {
+    return getCumulativeArrearsSummary(r, profile, targetCutoff, targetYear).items;
   };
 
   const handleOpenCorrectionModal = (resident: Resident, month?: MonthKey) => {
@@ -349,7 +583,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     const updated = residents.map((r) => {
       if (r.id !== residentId) return r;
 
-      const newPayments = { ...r.payments };
+      const newPayments = { ...getResidentPaymentsForYear(r, selectedYear) };
 
       if (action === 'VOID') {
         delete newPayments[month];
@@ -368,14 +602,17 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         };
       }
 
-      const recalculatedArrears = calculateArrearsForResident(r, newPayments);
+      const recalculatedArrears = calculateArrearsForResident(r, newPayments, cutoffMonth, selectedYear);
 
-      return {
-        ...r,
-        arrearsAmount: recalculatedArrears,
-        arrearsStatusText: recalculatedArrears === 0 ? 'LUNAS' : formatRupiah(recalculatedArrears),
-        payments: newPayments,
-      };
+      return updateResidentPaymentsForYear(
+        {
+          ...r,
+          arrearsAmount: recalculatedArrears,
+          arrearsStatusText: recalculatedArrears === 0 ? 'LUNAS' : formatRupiah(recalculatedArrears),
+        },
+        selectedYear,
+        newPayments
+      );
     });
 
     onUpdateResidents(updated);
@@ -397,7 +634,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
 
   // Default monthly rate helper
   const getRateForMonth = (resident: Resident, month: MonthKey): number => {
-    return getRateForResidentMonth(resident, month, profile);
+    return getRateForResidentMonth(resident, month, profile, selectedYear);
   };
 
   // Filtered residents list
@@ -409,7 +646,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
 
       if (!matchSearch) return false;
 
-      const dynamicArrears = calculateArrearsForResident(r, r.payments, cutoffMonth);
+      const yearPayments = getResidentPaymentsForYear(r, selectedYear);
+      const dynamicArrears = calculateArrearsForResident(r, yearPayments, cutoffMonth, selectedYear);
 
       if (filterTab === 'KOSONG') return r.isVacant;
       if (filterTab === 'LUNAS') return !r.isVacant && dynamicArrears === 0;
@@ -417,7 +655,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
 
       return true;
     });
-  }, [residents, searchTerm, filterTab, cutoffMonth]);
+  }, [residents, searchTerm, filterTab, cutoffMonth, selectedYear, profile]);
 
   const handlePrintTable = () => {
     const printWindow = window.open('', '_blank');
@@ -431,11 +669,22 @@ export const DuesTable: React.FC<DuesTableProps> = ({
 
     const rows = itemsToPrint.map((r) => {
       const isVacant = r.isVacant;
-      const dynamicArrears = isVacant ? 0 : calculateArrearsForResident(r, r.payments, cutoffMonth);
-      const tunggakanText = isVacant ? '-' : formatRupiah(dynamicArrears);
+      const yearPayments = getResidentPaymentsForYear(r, selectedYear);
+      const arrearsSummary = isVacant
+        ? { totalArrears: 0, priorYearsArrears: 0 }
+        : getCumulativeArrearsSummary(r, profile, cutoffMonth, selectedYear, {
+            year: selectedYear,
+            payments: yearPayments,
+          });
+      const dynamicArrears = arrearsSummary.totalArrears;
+      const tunggakanText = isVacant
+        ? '-'
+        : arrearsSummary.priorYearsArrears > 0
+        ? `${formatRupiah(dynamicArrears)}<br/><span style="font-size:8px;color:#92400e;font-weight:normal;">(incl. th lalu ${formatRupiah(arrearsSummary.priorYearsArrears)})</span>`
+        : formatRupiah(dynamicArrears);
       
       const monthlyCells = MONTHS.map(m => {
-        const p = r.payments[m];
+        const p = yearPayments[m];
         const rate = getRateForMonth(r, m);
         const isPartial = p?.paid && p.amount < rate;
         const shortfall = rate - (p?.amount || 0);
@@ -589,12 +838,12 @@ export const DuesTable: React.FC<DuesTableProps> = ({
           <div class="header">
             <h1>${getCleanRtRwTitle(profile).toUpperCase()}</h1>
             <p>Desa ${profile.subdistrict}, Kec. ${profile.district}, ${profile.city}, Jawa Barat</p>
-            <h2 style="margin: 8px 0 0 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #0f172a; text-transform: uppercase;">${titleText} (TAHUN 2026)</h2>
+            <h2 style="margin: 8px 0 0 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #0f172a; text-transform: uppercase;">${titleText} (TAHUN ${selectedYear})</h2>
           </div>
           
           <div class="report-meta">
             <div>Kategori Filter: <span style="color: #0284c7; font-weight: bold;">${filterTab === 'ALL' ? 'Semua Rumah' : filterTab === 'LUNAS' ? 'Lunas' : filterTab === 'NUNGGAK' ? 'Menunggak' : 'Rumah Kosong'}</span></div>
-            <div>Tunggakan s.d.: <span style="color: #b45309; font-weight: bold;">${cutoffMonth} 2026</span></div>
+            <div>Tunggakan s.d.: <span style="color: #b45309; font-weight: bold;">${Number(selectedYear) > 2026 ? `Akumulasi 2026 s.d. ${cutoffMonth} ${selectedYear}` : `${cutoffMonth} ${selectedYear}`}</span></div>
             <div>
               Status: 
               <span style="display:inline-block; padding:1px 4px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:3px; color:#047857; font-size:8.5px; margin-right:3px;">✓ Lunas</span>
@@ -635,7 +884,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
           </div>
 
           <div class="system-note">
-            Laporan resmi kas lingkungan RT. Dicatat secara transparan, otomatis, dan akuntabel di Aplikasi Buku Kas RT.
+            Laporan kas lingkungan RT. Dicatat secara transparan, otomatis, dan akuntabel di Aplikasi Buku Kas RT.
           </div>
 
           <script>
@@ -663,7 +912,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         return;
       }
 
-      const dynamicArrears = calculateArrearsForResident(r, r.payments, cutoffMonth);
+      const yearPayments = getResidentPaymentsForYear(r, selectedYear);
+      const dynamicArrears = calculateArrearsForResident(r, yearPayments, cutoffMonth, selectedYear);
       totalArrears += dynamicArrears;
       if (dynamicArrears === 0) {
         lunasCount++;
@@ -671,7 +921,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         nunggakCount++;
       }
 
-      Object.values(r.payments).forEach((p) => {
+      Object.values(yearPayments).forEach((p) => {
         if (p?.paid) {
           totalCollected += p.amount;
         }
@@ -690,7 +940,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
       totalHouses: residents.length,
       complianceRate,
     };
-  }, [residents, cutoffMonth]);
+  }, [residents, cutoffMonth, selectedYear, profile]);
 
   // Open Pay Modal for a specific resident
   const handleOpenPayModal = (resident: Resident, preselectMonth?: MonthKey) => {
@@ -698,9 +948,10 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     if (preselectMonth) {
       setSelectedMonths([preselectMonth]);
     } else {
+      const yearPayments = getResidentPaymentsForYear(resident, selectedYear);
       // Find first incomplete month (either unpaid or partially paid)
       const firstIncomplete = MONTHS.find((m) => {
-        const p = resident.payments[m];
+        const p = yearPayments[m];
         const rate = getRateForMonth(resident, m);
         return !p?.paid || p.amount < rate;
       });
@@ -719,14 +970,15 @@ export const DuesTable: React.FC<DuesTableProps> = ({
   const calculatedPayAmount = useMemo(() => {
     if (!selectedResident) return 0;
     if (customPayAmount !== null && customPayAmount >= 0) return customPayAmount;
+    const yearPayments = getResidentPaymentsForYear(selectedResident, selectedYear);
     return selectedMonths.reduce((sum, m) => {
       const fullRate = getRateForMonth(selectedResident, m);
-      const existingPayment = selectedResident.payments[m];
+      const existingPayment = yearPayments[m];
       const existingAmount = existingPayment?.paid ? existingPayment.amount : 0;
       const shortfall = Math.max(0, fullRate - existingAmount);
       return sum + (shortfall > 0 ? shortfall : fullRate);
     }, 0);
-  }, [selectedResident, selectedMonths, customPayAmount]);
+  }, [selectedResident, selectedMonths, customPayAmount, selectedYear, profile]);
 
   // Submit payment
   const handleSubmitPayment = async (e: React.FormEvent) => {
@@ -744,7 +996,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     const mm = mStr;
     const baseReceiptNo = `KW-${dd}${mm}-${selectedResident.houseNo}`;
 
-    // Scan for existing payments in the system to assign a sequence suffix if paid on the same day
+    // Scan for existing payments in the system across all years to assign a unique sequence suffix if paid on the same day
     const existingReceiptNumbers = new Set<string>();
     residents.forEach((r) => {
       if (r.payments) {
@@ -752,6 +1004,15 @@ export const DuesTable: React.FC<DuesTableProps> = ({
           if (p && p.receiptNo) {
             existingReceiptNumbers.add(p.receiptNo);
           }
+        });
+      }
+      if (r.paymentsByYear) {
+        Object.values(r.paymentsByYear).forEach((ym) => {
+          Object.values(ym || {}).forEach((p) => {
+            if (p && p.receiptNo) {
+              existingReceiptNumbers.add(p.receiptNo);
+            }
+          });
         });
       }
     });
@@ -763,7 +1024,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
       receiptNo = `${baseReceiptNo}-${counter}`;
     }
 
-    const duesDescription = `Iuran warga No. ${selectedResident.houseNo} (${selectedResident.name}) - Bulan ${selectedMonths.join(', ')} 2026`;
+    const duesDescription = `Iuran warga No. ${selectedResident.houseNo} (${selectedResident.name}) - Bulan ${selectedMonths.join(', ')} ${selectedYear}`;
 
     if (formFile) {
       try {
@@ -815,7 +1076,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
     const updated = residents.map((r) => {
       if (r.id !== selectedResident.id) return r;
 
-      const newPayments = { ...r.payments };
+      const newPayments = { ...getResidentPaymentsForYear(r, selectedYear) };
       const numericAdminFee = typeof adminFee === 'number' ? adminFee : Number(adminFee) || 0;
 
       // Sort selected months chronologically
@@ -879,14 +1140,17 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         };
       });
 
-      const recalculatedArrears = calculateArrearsForResident(r, newPayments, cutoffMonth);
+      const recalculatedArrears = calculateArrearsForResident(r, newPayments, cutoffMonth, selectedYear);
 
-      return {
-        ...r,
-        arrearsAmount: recalculatedArrears,
-        arrearsStatusText: recalculatedArrears === 0 ? 'LUNAS' : formatRupiah(recalculatedArrears),
-        payments: newPayments,
-      };
+      return updateResidentPaymentsForYear(
+        {
+          ...r,
+          arrearsAmount: recalculatedArrears,
+          arrearsStatusText: recalculatedArrears === 0 ? 'LUNAS' : formatRupiah(recalculatedArrears),
+        },
+        selectedYear,
+        newPayments
+      );
     });
 
     onUpdateResidents(updated);
@@ -897,7 +1161,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         date: today,
         type: 'MASUK',
         category: 'Iuran Warga',
-        description: `Iuran warga No. ${selectedResident.houseNo} (${selectedResident.name}) - Bulan ${selectedMonths.join(', ')} 2026`,
+        description: `Iuran warga No. ${selectedResident.houseNo} (${selectedResident.name}) - Bulan ${selectedMonths.join(', ')} ${selectedYear}`,
         amount: calculatedPayAmount,
         recordedBy: profile.treasurerName || 'Bendahara RT',
         receiptNumber: receiptNo,
@@ -947,7 +1211,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
       paymentMethod,
       receiptNo,
       today,
-      numericAdminFee > 0 ? numericAdminFee : undefined
+      numericAdminFee > 0 ? numericAdminFee : undefined,
+      selectedYear
     );
   };
 
@@ -1107,30 +1372,51 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         </div>
       )}
 
-      {/* Tab Switcher: Iuran Rutin vs Iuran Insidentil */}
-      <div className="flex bg-slate-100 p-1.5 rounded-2xl max-w-lg border border-slate-200 gap-1.5 shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setActiveDuesTab('MONTHLY')}
-          className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
-            activeDuesTab === 'MONTHLY'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
-          }`}
-        >
-          Iuran Bulanan (Rutin)
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveDuesTab('INCIDENTAL')}
-          className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
-            activeDuesTab === 'INCIDENTAL'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
-          }`}
-        >
-          Iuran Insidentil (Khusus)
-        </button>
+      {/* Tab Switcher: Iuran Rutin vs Iuran Insidentil + Year Selector */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex bg-slate-100 p-1.5 rounded-2xl max-w-lg w-full border border-slate-200 gap-1.5 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setActiveDuesTab('MONTHLY')}
+            className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
+              activeDuesTab === 'MONTHLY'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
+            }`}
+          >
+            Iuran Bulanan (Rutin)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDuesTab('INCIDENTAL')}
+            className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
+              activeDuesTab === 'INCIDENTAL'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
+            }`}
+          >
+            Iuran Insidentil (Khusus)
+          </button>
+        </div>
+
+        {activeDuesTab === 'MONTHLY' && (
+          <div className="inline-flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl border border-emerald-200 shadow-2xs self-start sm:self-auto">
+            <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">Tahun Buku:</span>
+            <select
+              value={selectedYear}
+              onChange={(e) => handleYearChange(e.target.value)}
+              className="bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-1 text-xs font-extrabold text-emerald-900 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              title="Pilih tahun pembukuan iuran warga"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Tahun {yr}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {activeDuesTab === 'MONTHLY' ? (
@@ -1146,7 +1432,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
               Cek Data Tunggakan Anda di sini !!
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Pilih nomor rumah & nama warga untuk melihat status pembayaran iuran
+              Pilih nomor rumah &amp; nama warga untuk melihat rincian akumulasi tunggakan ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth} ${selectedYear}` : `s.d. ${cutoffMonth} ${selectedYear}`})
             </p>
           </div>
         </div>
@@ -1206,7 +1492,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
             {formatRupiah(stats.totalCollected)}
           </div>
           <div className="text-[11px] text-emerald-600 font-medium mt-1 truncate">
-            Tahun 2026 Berjalan
+            {selectedYear === currentYearStr ? `Tahun ${selectedYear} Berjalan` : `Buku Iuran Tahun ${selectedYear}`}
           </div>
         </div>
 
@@ -1218,8 +1504,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
           <div className="text-lg sm:text-xl lg:text-2xl font-bold text-amber-700 font-mono tracking-tight truncate" title={formatRupiah(stats.totalArrears)}>
             {formatRupiah(stats.totalArrears)}
           </div>
-          <div className="text-[11px] text-amber-600 font-medium mt-1 truncate">
-            {stats.nunggakCount} Rumah Menunggak (s.d. {cutoffMonth})
+          <div className="text-[11px] text-amber-600 font-medium mt-1 truncate" title={Number(selectedYear) > 2026 ? `Akumulasi tunggakan 2026 s.d. ${cutoffMonth} ${selectedYear}` : `Tunggakan s.d. ${cutoffMonth} ${selectedYear}`}>
+            {stats.nunggakCount} Rumah Menunggak ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth}` : `s.d. ${cutoffMonth}`})
           </div>
         </div>
 
@@ -1247,9 +1533,25 @@ export const DuesTable: React.FC<DuesTableProps> = ({
             <Info className="w-4 h-4" />
           </div>
           <div>
-            <p className="font-semibold text-slate-200 text-sm">Tarif Iuran Rutin Bulanan Warga</p>
+            <p className="font-semibold text-slate-200 text-sm">Tarif Iuran Rutin Bulanan Warga (Tahun {selectedYear})</p>
             <p className="text-slate-400 mt-0.5">
-              • <strong>Tarif Umum:</strong> Rp {((profile.monthlyRates?.Januari ?? 60000) / 1000).toLocaleString('id-ID')}k (Jan-Mei) &amp; Rp {((profile.monthlyRates?.Juni ?? 70000) / 1000).toLocaleString('id-ID')}k (Jun-Des)
+              {(() => {
+                const janRate = getBaseRateForMonth('Januari', profile, selectedYear);
+                const junRate = getBaseRateForMonth('Juni', profile, selectedYear);
+                const decRate = getBaseRateForMonth('Desember', profile, selectedYear);
+                if (janRate === junRate && junRate === decRate) {
+                  return (
+                    <>
+                      • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k / bulan (Januari - Desember)
+                    </>
+                  );
+                }
+                return (
+                  <>
+                    • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k (Jan-Mei) &amp; Rp {(junRate / 1000).toLocaleString('id-ID')}k (Jun-Des)
+                  </>
+                );
+              })()}
               {profile.defaultMonthlyRate ? ` / Default Rp ${(profile.defaultMonthlyRate / 1000).toLocaleString('id-ID')}k` : ''} 
             </p>
           </div>
@@ -1366,7 +1668,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                   >
                     <span className="block text-white">{m.slice(0, 3)}</span>
                     <span className="block text-[9px] font-normal text-emerald-200">
-                      {Math.round(getBaseRateForMonth(m, profile) / 1000)}k
+                      {Math.round(getBaseRateForMonth(m, profile, selectedYear) / 1000)}k
                     </span>
                   </th>
                 ))}
@@ -1386,7 +1688,12 @@ export const DuesTable: React.FC<DuesTableProps> = ({
               ) : (
                 filteredResidents.map((r, idx) => {
                   let totalPaid = 0;
-                  const currentArrears = calculateArrearsForResident(r, r.payments, cutoffMonth);
+                  const yearPayments = getResidentPaymentsForYear(r, selectedYear);
+                  const arrearsSummary = getCumulativeArrearsSummary(r, profile, cutoffMonth, selectedYear, {
+                    year: selectedYear,
+                    payments: yearPayments,
+                  });
+                  const currentArrears = arrearsSummary.totalArrears;
                   return (
                     <tr
                       key={r.id}
@@ -1435,15 +1742,27 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                             <span>LUNAS</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 font-mono">
-                            {formatRupiah(currentArrears)}
-                          </span>
+                          <div className="flex flex-col items-start gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedArrearsResident(r)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 font-mono transition-colors cursor-pointer"
+                              title="Klik untuk melihat rincian bulan tunggakan"
+                            >
+                              {formatRupiah(currentArrears)}
+                            </button>
+                            {arrearsSummary.priorYearsArrears > 0 && (
+                              <span className="text-[9px] text-amber-700 font-medium pl-1">
+                                Termasuk th lalu: {formatRupiah(arrearsSummary.priorYearsArrears)}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
 
                       {/* Month Matrix (Jan - Des) */}
                       {MONTHS.map((m) => {
-                        const payment = r.payments[m];
+                        const payment = yearPayments[m];
                         const rate = getRateForMonth(r, m);
                         const isPartial = payment?.paid && payment.amount < rate;
                         const shortfall = rate - (payment?.amount || 0);
@@ -1494,18 +1813,20 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                                 </div>
                                 <div className="flex items-center gap-1 mt-0.5">
                                   <button
-                                    onClick={() =>
+                                    onClick={() => {
+                                      const monthIdx = String(MONTHS.indexOf(m) + 1).padStart(2, '0');
                                       onViewReceipt(
                                         r,
                                         [m],
                                         payment.amount,
                                         payment.paymentMethod || 'Tunai',
                                         payment.receiptNo || 'KW-AUTO',
-                                        payment.paidAt || '2026-09-01',
-                                        payment.adminFee
-                                      )
-                                    }
-                                    title="Lihat kuitansi resmi"
+                                        payment.paidAt || `${selectedYear}-${monthIdx}-01`,
+                                        payment.adminFee,
+                                        selectedYear
+                                      );
+                                    }}
+                                    title="Lihat kuitansi"
                                     className="p-0.5 text-emerald-700 hover:text-emerald-950 hover:bg-emerald-100 rounded transition-colors cursor-pointer"
                                   >
                                     <Receipt className="w-2.5 h-2.5" />
@@ -1531,7 +1852,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                                         e.stopPropagation();
                                         handleOpenCorrectionModal(r, m);
                                       }}
-                                      title={`Koreksi / batalkan iuran ${m} 2026`}
+                                      title={`Koreksi / batalkan iuran ${m} ${selectedYear}`}
                                       className="p-0.5 text-amber-600 hover:text-amber-900 hover:bg-amber-100 rounded transition-colors cursor-pointer"
                                     >
                                       <RotateCcw className="w-2.5 h-2.5" />
@@ -1542,7 +1863,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                             ) : isAdmin ? (
                               <button
                                 onClick={() => handleOpenPayModal(r, m)}
-                                title={`Catat bayar ${m} 2026`}
+                                title={`Catat bayar ${m} ${selectedYear}`}
                                 className="w-full py-1 text-slate-300 hover:text-emerald-700 hover:bg-emerald-50/50 rounded transition-colors text-center cursor-pointer"
                               >
                                 +
@@ -1639,7 +1960,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                   <CreditCard className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-base">Catat Pembayaran Iuran</h3>
+                  <h3 className="font-semibold text-base">Catat Pembayaran Iuran ({selectedYear})</h3>
                   <p className="text-xs text-slate-400">
                     No. Rumah {selectedResident.houseNo} • {selectedResident.name}
                   </p>
@@ -1670,7 +1991,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                   {residents
                     .filter((r) => !r.isVacant)
                     .map((r) => {
-                      const dynamicArrears = calculateArrearsForResident(r, r.payments, cutoffMonth);
+                      const yp = getResidentPaymentsForYear(r, selectedYear);
+                      const dynamicArrears = calculateArrearsForResident(r, yp, cutoffMonth, selectedYear);
                       return (
                         <option key={r.id} value={r.id}>
                           No. {r.houseNo} — {r.name} ({dynamicArrears === 0 ? 'LUNAS' : `Tunggakan: ${formatRupiah(dynamicArrears)}`})
@@ -1680,14 +2002,44 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                 </select>
               </div>
 
+              {(() => {
+                const payArrearsSummary = getCumulativeArrearsSummary(selectedResident, profile, cutoffMonth, selectedYear);
+                if (payArrearsSummary.priorYearsArrears <= 0) return null;
+                const priorItems = payArrearsSummary.items.filter((i) => i.year !== selectedYear);
+                const firstPrior = priorItems[0];
+                return (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-1.5 text-[11px] text-amber-900">
+                    <div className="font-bold flex items-center justify-between gap-2">
+                      <span>Tunggakan Tahun Sebelumnya: {formatRupiah(payArrearsSummary.priorYearsArrears)}</span>
+                      {firstPrior && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleYearChange(firstPrior.year);
+                            handleOpenPayModal(selectedResident, firstPrior.month);
+                          }}
+                          className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[10px] cursor-pointer shrink-0"
+                        >
+                          Bayar Th {firstPrior.year} Dulu
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-amber-800 leading-relaxed">
+                      Belum lunas: {priorItems.map((i) => i.label).join(', ')}
+                    </p>
+                  </div>
+                );
+              })()}
+
               {/* Month Selection */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Pilih Bulan yang Dibayar
+                  Pilih Bulan yang Dibayar (Tahun {selectedYear})
                 </label>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                   {MONTHS.map((m) => {
-                    const payment = selectedResident.payments[m];
+                    const selectedResPayments = getResidentPaymentsForYear(selectedResident, selectedYear);
+                    const payment = selectedResPayments[m];
                     const rate = getRateForMonth(selectedResident, m);
                     const existingAmount = payment?.paid ? payment.amount : 0;
                     const isFullyPaid = existingAmount >= rate;
@@ -2016,6 +2368,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         isOpen={isResidentModalOpen}
         onClose={() => setIsResidentModalOpen(false)}
         resident={editingResident}
+        profile={profile}
+        year={selectedYear}
         onSave={handleSaveResident}
       />
 
@@ -2025,18 +2379,21 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         onClose={() => setIsCorrectionModalOpen(false)}
         resident={correctionResident}
         initialMonth={correctionInitialMonth}
+        year={selectedYear}
         profile={profile}
         onApplyCorrection={handleApplyCorrection}
       />
 
       {/* MODAL: INFORMASI DETAIL TUNGGAKAN / STATUS LUNAS */}
       {selectedArrearsResident && (() => {
-        const totalArrears = calculateArrearsForResident(
+        const arrearsSummary = getCumulativeArrearsSummary(
           selectedArrearsResident,
-          selectedArrearsResident.payments,
-          cutoffMonth
+          profile,
+          cutoffMonth,
+          selectedYear
         );
-        const unpaidMonths = getUnpaidMonthsDetails(selectedArrearsResident, cutoffMonth);
+        const totalArrears = arrearsSummary.totalArrears;
+        const unpaidMonths = arrearsSummary.items;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -2074,7 +2431,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                         <div>
                           <span className="text-[10px] font-extrabold text-emerald-700 tracking-wider uppercase block">
-                            Kartu Tagihan Resmi
+                            Kartu Tagihan
                           </span>
                           <h4 className="font-bold text-slate-800 text-xs uppercase leading-tight">
                             {getCleanRtRwTitle(profile)}
@@ -2100,7 +2457,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                       {/* Summary Card */}
                       <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-center space-y-1">
                         <span className="text-[9px] font-extrabold text-amber-900 uppercase tracking-wider block">
-                          TOTAL TUNGGAKAN (S.D. {cutoffMonth.toUpperCase()})
+                          TOTAL TUNGGAKAN ({Number(selectedYear) > 2026 ? `AKUMULASI 2026 S.D. ${cutoffMonth.toUpperCase()} ${selectedYear}` : `S.D. ${cutoffMonth.toUpperCase()} ${selectedYear}`})
                         </span>
                         <div className="text-xl font-black text-amber-700 font-mono">
                           {formatRupiah(totalArrears)}
@@ -2108,6 +2465,13 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                         <span className="px-2 py-0.5 text-[9px] font-bold bg-amber-200/80 text-amber-900 rounded-md inline-block">
                           {unpaidMonths.length} Bulan Belum Lunas
                         </span>
+                        {arrearsSummary.priorYearsArrears > 0 && (
+                          <div className="text-[10px] text-amber-900 pt-1 border-t border-amber-200/70 mt-1.5 flex items-center justify-center gap-3 flex-wrap">
+                            <span>Tahun Sebelumnya: <strong>{formatRupiah(arrearsSummary.priorYearsArrears)}</strong></span>
+                            <span>•</span>
+                            <span>Tahun {selectedYear}: <strong>{formatRupiah(arrearsSummary.currentYearArrears)}</strong></span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Rincian Bulan */}
@@ -2117,9 +2481,21 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                         </div>
                         <div className="border border-slate-200 rounded-lg overflow-hidden divide-y divide-slate-100 text-[11px]">
                           {unpaidMonths.map((item) => (
-                            <div key={item.month} className="px-2.5 py-1.5 flex items-center justify-between bg-slate-50/30">
-                              <span className="font-semibold text-slate-800">{item.month}</span>
-                              <span className="font-mono font-bold text-amber-700">{formatRupiah(item.arrears)}</span>
+                            <div key={`${item.year}-${item.month}`} className="px-2.5 py-1.5 flex items-center justify-between gap-2 bg-slate-50/30">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-slate-800">{item.label}</span>
+                                {item.year !== selectedYear && (
+                                  <span className="px-1.5 py-0.2 text-[9px] font-bold bg-amber-100 text-amber-800 rounded">
+                                    Th {item.year}
+                                  </span>
+                                )}
+                                {item.paid > 0 && (
+                                  <span className="text-[9px] text-slate-500">
+                                    (Sudah cicil {formatRupiah(item.paid)})
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono font-bold text-amber-700 shrink-0">{formatRupiah(item.arrears)}</span>
                             </div>
                           ))}
                         </div>
@@ -2160,6 +2536,28 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                       </div>
                     </div>
 
+                    {isAdmin && unpaidMonths.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl">
+                        <span className="text-[11px] font-semibold text-emerald-950">
+                          Catat pelunasan mulai {unpaidMonths[0].label}:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const firstUnpaid = unpaidMonths[0];
+                            setSelectedArrearsResident(null);
+                            if (firstUnpaid.year !== selectedYear) {
+                              handleYearChange(firstUnpaid.year);
+                            }
+                            handleOpenPayModal(selectedArrearsResident, firstUnpaid.month);
+                          }}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          Bayar Tunggakan ({unpaidMonths[0].year})
+                        </button>
+                      </div>
+                    )}
+
                     {/* Community Appeal & Instructions */}
                     <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-blue-900 text-xs leading-relaxed space-y-1.5">
                       <div className="font-bold flex items-center gap-1.5 text-blue-950">
@@ -2191,8 +2589,8 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                       const waMessage =
                         `Yth. ${treasurerName},\n` +
                         `Saya *${selectedArrearsResident.name}* (Rumah No. *${selectedArrearsResident.houseNo}*) ingin melakukan konfirmasi pembayaran iuran RT.\n\n` +
-                        `• Total Tunggakan: *${formatRupiah(totalArrears)}* (s.d. ${cutoffMonth})\n` +
-                        `• Rincian Bulan: ${unpaidMonths.map((u) => u.month).join(', ')}\n\n` +
+                        `• Total Tunggakan: *${formatRupiah(totalArrears)}* (${Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth} ${selectedYear}` : `s.d. ${cutoffMonth} ${selectedYear}`})\n` +
+                        `• Rincian Bulan: ${unpaidMonths.map((u) => u.label).join(', ')}\n\n` +
                         `Mohon verifikasi & catat pembayaran iuran kami. Terima kasih!`;
 
                       const waUrl = `https://api.whatsapp.com/send?phone=${formatWaPhone(treasurerPhone)}&text=${encodeURIComponent(waMessage)}`;
@@ -2240,7 +2638,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                         Terima Kasih Telah Tertib Membayar!
                       </h4>
                       <p className="text-xs text-slate-600 leading-relaxed">
-                        Terima kasih banyak kepada Bpk/Ibu <strong>{selectedArrearsResident.name}</strong> (Rumah No. {selectedArrearsResident.houseNo}) yang telah <strong>tertib dan selalu disiplin membayar iuran warga</strong> s.d. bulan {cutoffMonth} 2026.
+                        Terima kasih banyak kepada Bpk/Ibu <strong>{selectedArrearsResident.name}</strong> (Rumah No. {selectedArrearsResident.houseNo}) yang telah <strong>tertib dan selalu disiplin membayar iuran warga</strong> {Number(selectedYear) > 2026 ? `dari tahun 2026 s.d. ${cutoffMonth} ${selectedYear}` : `s.d. bulan ${cutoffMonth} ${selectedYear}`}.
                       </p>
                     </div>
                     <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs leading-relaxed text-left max-w-md mx-auto space-y-2">
@@ -2295,6 +2693,37 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                 )}
               </div>
 
+              {pdfShareNotice && totalArrears > 0 && (
+                <div className="px-4 py-3 bg-emerald-50 border-t border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-950 shrink-0">
+                  <div className="space-y-0.5">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>File PDF Tagihan Berhasil Dibuat ({pdfShareNotice.fileName})</span>
+                    </p>
+                    <p className="text-[11px] text-emerald-800">
+                      File PDF telah diunduh ke perangkat Anda. Lampirkan file PDF tersebut pada chat WhatsApp warga.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={pdfShareNotice.pdfUrl}
+                      download={pdfShareNotice.fileName}
+                      className="px-2.5 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg font-semibold text-[11px]"
+                    >
+                      Unduh PDF
+                    </a>
+                    <a
+                      href={pdfShareNotice.waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px]"
+                    >
+                      Buka WhatsApp
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {/* Modal Footer */}
               <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
                 <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
@@ -2305,13 +2734,13 @@ export const DuesTable: React.FC<DuesTableProps> = ({
                     <button
                       type="button"
                       disabled={isSharing}
-                      onClick={() => handleShareWhatsApp(selectedArrearsResident, totalArrears, unpaidMonths)}
+                      onClick={() => handleShareWhatsApp(selectedArrearsResident, arrearsSummary)}
                       className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-xs hover:shadow-md transition-all cursor-pointer border border-emerald-500"
                     >
                       <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                         <path d="M12.031 0C5.385 0 0 5.385 0 12.031c0 2.124.553 4.197 1.605 6.02L0 24l6.182-1.576a11.976 11.976 0 005.849 1.511h.005c6.645 0 12.03-5.385 12.03-12.031A11.97 11.97 0 0012.031 0zM12.03 21.942h-.004a9.932 9.932 0 01-5.063-1.385l-.363-.215-3.761.958.973-3.664-.236-.375a9.923 9.923 0 01-1.528-5.228C2.048 6.516 6.52 2.044 12.031 2.044c2.67 0 5.179 1.04 7.067 2.928 1.888 1.888 2.927 4.398 2.927 7.068-.001 5.512-4.474 9.902-9.995 9.902zm5.48-7.481c-.301-.15-1.782-.88-2.058-.98-.276-.1-.477-.15-.678.15-.201.3-.777.98-.953 1.18-.175.2-.351.226-.652.075-.301-.15-1.272-.469-2.423-1.5-1.152-1.028-1.928-2.298-2.154-2.686-.226-.388-.024-.598.126-.748.135-.135.301-.351.452-.527.15-.175.201-.301.301-.502.1-.201.05-.376-.025-.527-.075-.15-.678-1.631-.928-2.234-.244-.588-.493-.509-.678-.518-.175-.01-.376-.01-.577-.01s-.527.075-.803.376c-.276.301-1.054 1.03-1.054 2.51 0 1.48 1.08 2.91 1.23 3.11.15.2 2.124 3.243 5.145 4.548.718.311 1.279.497 1.716.638.721.229 1.377.197 1.896.115.578-.092 1.782-.728 2.033-1.431.251-.703.251-1.305.176-1.43-.075-.126-.276-.201-.577-.352z"/>
                       </svg>
-                      <span>{isSharing ? 'Memproses...' : 'Kirim Pengingat WA'}</span>
+                      <span>{isSharing ? 'Membuat PDF...' : 'Kirim Pengingat WA (PDF)'}</span>
                     </button>
                   )}
                   <button

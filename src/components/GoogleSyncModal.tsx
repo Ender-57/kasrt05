@@ -12,6 +12,7 @@ import {
 import { RTProfile, Resident, CashTransaction } from '../types';
 import { syncToGoogleSheets, SyncResult } from '../services/googleSheets';
 import { getAccessToken, googleSignIn } from '../services/auth';
+import { getAvailableYears, getCurrentYearJakarta } from '../utils/formatters';
 
 interface GoogleSyncModalProps {
   isOpen: boolean;
@@ -38,6 +39,11 @@ export const GoogleSyncModal: React.FC<GoogleSyncModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResult | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const availableYears = getAvailableYears(transactions, residents, false, profile);
+  const [syncYear, setSyncYear] = useState<string>(() => {
+    const cur = getCurrentYearJakarta();
+    return Number(cur) >= 2026 ? cur : '2026';
+  });
 
   if (!isOpen) return null;
 
@@ -63,7 +69,8 @@ export const GoogleSyncModal: React.FC<GoogleSyncModalProps> = ({
         profile,
         residents,
         transactions,
-        existingSpreadsheetId
+        existingSpreadsheetId,
+        syncYear
       );
 
       setResult(syncRes);
@@ -161,9 +168,9 @@ export const GoogleSyncModal: React.FC<GoogleSyncModalProps> = ({
                     Operasi ini akan {existingSpreadsheetId ? 'memperbarui isi data' : 'membuat file baru'} di Google Drive Anda:
                   </p>
                   <ul className="text-xs text-amber-800 list-disc list-inside space-y-0.5 pt-1">
-                    <li>Sheet 1: <strong>Iuran Warga 2026</strong> ({residents.length} data rumah)</li>
+                    <li>Sheet 1: <strong>Iuran Warga {syncYear}</strong> ({residents.length} data rumah)</li>
                     <li>Sheet 2: <strong>Buku Kas Transaksi</strong> ({transactions.length} baris mutasi)</li>
-                    <li>Sheet 3: <strong>Ringkasan Bulanan</strong> (Januari - Desember)</li>
+                    <li>Sheet 3: <strong>Ringkasan Bulanan</strong> (Januari - Desember {syncYear})</li>
                     <li>Sheet 4: <strong>Data Warga & KK</strong> (Kepala Keluarga & Silsilah)</li>
                     <li>Sheet 5: <strong>Visi & Program Kerja</strong> (Visi, Misi & Susunan Pengurus RT)</li>
                   </ul>
@@ -171,6 +178,20 @@ export const GoogleSyncModal: React.FC<GoogleSyncModalProps> = ({
               </div>
 
               <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2 text-xs text-slate-600">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-slate-700">Tahun Buku Iuran & Ringkasan:</span>
+                  <select
+                    value={syncYear}
+                    onChange={(e) => setSyncYear(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {[...availableYears].reverse().map((y) => (
+                      <option key={y} value={y}>
+                        Tahun {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-slate-700 flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-blue-600" />

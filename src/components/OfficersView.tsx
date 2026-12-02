@@ -80,7 +80,7 @@ export const OfficersView: React.FC<OfficersViewProps> = ({
           {
             id: 'seksi-1',
             role: 'Seksi Keamanan & Ketertiban',
-            name: 'Bpk. Sugeng Riyadi',
+            name: 'Sugeng Riyadi',
             phone: '081766554433',
             startPeriod: '2024-2026',
             isCurrent: true,
@@ -89,7 +89,7 @@ export const OfficersView: React.FC<OfficersViewProps> = ({
           {
             id: 'seksi-2',
             role: 'Seksi Kebersihan & Lingkungan',
-            name: 'Bpk. Mulyadi',
+            name: 'Mulyadi',
             phone: '081855443322',
             startPeriod: '2024-2026',
             isCurrent: true,
@@ -98,7 +98,7 @@ export const OfficersView: React.FC<OfficersViewProps> = ({
           {
             id: 'seksi-3',
             role: 'Seksi Sosial, Humas & Keagamaan',
-            name: 'Bpk. Ustadz Ahmad Fauzi',
+            name: 'Ahmad Fauzi',
             phone: '081944332211',
             startPeriod: '2024-2026',
             isCurrent: true,
@@ -389,7 +389,7 @@ export const OfficersView: React.FC<OfficersViewProps> = ({
             </h2>
 
             <p className="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
-              Selamat datang di portal informasi resmi Pengurus {getCleanRtRwTitle(profile)} Desa {profile.subdistrict}. Kami berkomitmen melayani warga dengan ikhlas, transparan, dan responsif.
+              Selamat datang di portal informasi Pengurus {getCleanRtRwTitle(profile)} Desa {profile.subdistrict}. Kami berkomitmen melayani warga dengan ikhlas, transparan, dan responsif.
             </p>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-emerald-200/90 pt-1">
@@ -881,7 +881,7 @@ export const OfficersView: React.FC<OfficersViewProps> = ({
                   required
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Contoh: Bpk. H. Bambang Sudiro"
+                  placeholder="Contoh: H. Bambang Sudiro"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 />
               </div>

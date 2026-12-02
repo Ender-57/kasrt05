@@ -15,7 +15,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { RTProfile, GoogleSyncState } from '../types';
-import { getCleanRtRwTitle } from '../utils/formatters';
+import { getCleanRtRwTitle, getCurrentYearJakarta } from '../utils/formatters';
 import { logoutGoogle } from '../services/auth';
 
 interface NavbarProps {
@@ -118,7 +118,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {getCleanRtRwTitle(profile)}
                 </h1>
                 <span className="px-1.5 py-0.2 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-md whitespace-nowrap">
-                  2026
+                  {getCurrentYearJakarta()}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 leading-tight whitespace-nowrap">

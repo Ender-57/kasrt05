@@ -8,7 +8,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { Resident, MonthKey, MONTHS, RTProfile } from '../types';
-import { formatRupiah, formatDateIndo, getTodayJakarta } from '../utils/formatters';
+import { BASE_APP_YEAR, formatRupiah, formatDateIndo, getTodayJakarta, getResidentPaymentsForYear } from '../utils/formatters';
 import { CurrencyInput } from './CurrencyInput';
 
 interface PaymentCorrectionModalProps {
@@ -16,6 +16,7 @@ interface PaymentCorrectionModalProps {
   onClose: () => void;
   resident: Resident | null;
   initialMonth?: MonthKey | null;
+  year?: string;
   profile: RTProfile;
   onApplyCorrection: (
     residentId: string,
@@ -40,14 +41,17 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   onClose,
   resident,
   initialMonth,
+  year = BASE_APP_YEAR,
   profile,
   onApplyCorrection,
 }) => {
+  const yearPayments = resident ? getResidentPaymentsForYear(resident, year) : {};
+
   // Find all months with existing payments safely
-  const paidMonths = resident ? MONTHS.filter((m) => resident.payments[m]?.paid) : [];
+  const paidMonths = resident ? MONTHS.filter((m) => yearPayments[m]?.paid) : [];
 
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>(() => {
-    if (resident && initialMonth && resident.payments[initialMonth]?.paid) {
+    if (resident && initialMonth && yearPayments[initialMonth]?.paid) {
       return initialMonth;
     }
     return paidMonths[0] || 'Januari';
@@ -56,7 +60,7 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   const [activeMode, setActiveMode] = useState<'UPDATE' | 'VOID'>('UPDATE');
 
   // Edit fields
-  const currentPayment = resident ? resident.payments[selectedMonth] : undefined;
+  const currentPayment = resident ? yearPayments[selectedMonth] : undefined;
   const [editAmount, setEditAmount] = useState<number>(currentPayment?.amount || 0);
   const [editMethod, setEditMethod] = useState<'Tunai' | 'Transfer Bank' | 'QRIS RT'>(
     currentPayment?.paymentMethod || 'Tunai'
@@ -71,26 +75,28 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
   // Sync month selection when modal opens or initialMonth/resident changes
   useEffect(() => {
     if (!isOpen || !resident) return;
-    if (initialMonth && resident.payments[initialMonth]?.paid) {
+    const yp = getResidentPaymentsForYear(resident, year);
+    if (initialMonth && yp[initialMonth]?.paid) {
       setSelectedMonth(initialMonth);
     } else {
-      const validPaid = MONTHS.filter((m) => resident.payments[m]?.paid);
-      if (validPaid.length > 0 && (!resident.payments[selectedMonth]?.paid)) {
+      const validPaid = MONTHS.filter((m) => yp[m]?.paid);
+      if (validPaid.length > 0 && !yp[selectedMonth]?.paid) {
         setSelectedMonth(validPaid[0]);
       }
     }
-  }, [isOpen, initialMonth, resident, selectedMonth]);
+  }, [isOpen, initialMonth, resident, selectedMonth, year]);
 
   // Sync state when selectedMonth changes
   useEffect(() => {
     if (!resident) return;
-    const p = resident.payments[selectedMonth];
+    const yp = getResidentPaymentsForYear(resident, year);
+    const p = yp[selectedMonth];
     if (p) {
       setEditAmount(p.amount);
       setEditMethod(p.paymentMethod || 'Tunai');
       setEditPaidAt(p.paidAt || getTodayJakarta());
     }
-  }, [selectedMonth, resident]);
+  }, [selectedMonth, resident, year]);
 
   if (!isOpen || !resident) return null;
 
@@ -193,8 +199,8 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
               >
                 {paidMonths.map((m) => (
                   <option key={m} value={m}>
-                    {m} 2026 — Terbayar {formatRupiah(resident.payments[m]?.amount || 0)} (
-                    {resident.payments[m]?.paymentMethod || 'Tunai'})
+                    {m} {year} — Terbayar {formatRupiah(yearPayments[m]?.amount || 0)} (
+                    {yearPayments[m]?.paymentMethod || 'Tunai'})
                   </option>
                 ))}
               </select>
@@ -208,7 +214,7 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
                 <div className="flex items-center justify-between font-semibold">
                   <span className="flex items-center gap-1.5 text-[11px]">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Data Saat Ini ({selectedMonth} 2026):
+                    Data Saat Ini ({selectedMonth} {year}):
                   </span>
                   <span className="font-mono text-xs text-emerald-800 font-bold">
                     {formatRupiah(currentPayment.amount)}
@@ -359,7 +365,7 @@ export const PaymentCorrectionModal: React.FC<PaymentCorrectionModalProps> = ({
                     </div>
                     <p className="text-[10px] leading-relaxed text-rose-700">
                       Tindakan ini akan <strong>menghapus tanda lunas</strong> bulan{' '}
-                      <strong>{selectedMonth} 2026</strong> untuk <strong>Rumah No. {resident.houseNo}</strong>.
+                      <strong>{selectedMonth} {year}</strong> untuk <strong>Rumah No. {resident.houseNo}</strong>.
                       Status rumah ini akan kembali menjadi <strong>Belum Bayar / Menunggak</strong>.
                     </p>
                   </div>

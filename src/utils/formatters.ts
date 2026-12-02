@@ -1,4 +1,4 @@
-import { MonthKey, MONTHS, Resident, RTProfile, FamilyMemberItem } from '../types';
+import { MonthKey, MONTHS, Resident, RTProfile, FamilyMemberItem, YearlyPaymentsMap } from '../types';
 
 /**
  * Mendapatkan tanggal hari ini dalam format YYYY-MM-DD menggunakan Zona Waktu Asia/Jakarta (WIB, UTC+7)
@@ -21,6 +21,202 @@ export const getTodayJakarta = (): string => {
     const d = String(wibDate.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }
+};
+
+export const BASE_APP_YEAR = '2026';
+
+/**
+ * Mendapatkan tahun berjalan (YYYY) menggunakan Zona Waktu Asia/Jakarta (WIB)
+ */
+export const getCurrentYearJakarta = (): string => {
+  try {
+    const today = getTodayJakarta();
+    const yearStr = today.slice(0, 4);
+    if (/^\d{4}$/.test(yearStr)) {
+      return yearStr;
+    }
+  } catch {}
+  return BASE_APP_YEAR;
+};
+
+/**
+ * Mengembalikan daftar tahun yang tersedia secara dinamis (dari data transaksi, pembayaran warga, serta tahun berjalan & berikutnya)
+ */
+export const getAvailableYears = (
+  transactions?: Array<{ date?: string }>,
+  residents?: Resident[],
+  includePreviousYear: boolean = false,
+  profile?: RTProfile
+): string[] => {
+  const currentYear = parseInt(getCurrentYearJakarta(), 10) || 2026;
+  const yearSet = new Set<string>();
+
+  if (includePreviousYear) {
+    yearSet.add('2025');
+  }
+
+  const maxAutoYear = Math.max(currentYear + 4, 2030);
+  for (let y = 2026; y <= maxAutoYear; y++) {
+    yearSet.add(String(y));
+  }
+
+  transactions?.forEach((tx) => {
+    const y = tx.date?.slice(0, 4);
+    if (y && /^\d{4}$/.test(y)) {
+      yearSet.add(y);
+    }
+  });
+
+  residents?.forEach((r) => {
+    if (r.paymentsByYear) {
+      Object.keys(r.paymentsByYear).forEach((y) => {
+        if (/^\d{4}$/.test(y)) {
+          yearSet.add(y);
+        }
+      });
+    }
+  });
+
+  if (profile?.yearlyMonthlyRates) {
+    Object.keys(profile.yearlyMonthlyRates).forEach((y) => {
+      if (/^\d{4}$/.test(y)) {
+        yearSet.add(y);
+      }
+    });
+  }
+
+  return Array.from(yearSet).sort();
+};
+
+/**
+ * Mengambil peta pembayaran iuran warga untuk tahun tertentu.
+ * Tahun 2026 tetap kompatibel membaca field `resident.payments` secara otomatis.
+ */
+export const getResidentPaymentsForYear = (
+  resident: Resident,
+  year: string = BASE_APP_YEAR
+): YearlyPaymentsMap => {
+  if (resident.paymentsByYear && resident.paymentsByYear[year]) {
+    return resident.paymentsByYear[year] || {};
+  }
+  if (year === BASE_APP_YEAR) {
+    return resident.payments || {};
+  }
+  return {};
+};
+
+/**
+ * Mengembalikan objek Resident baru dengan peta pembayaran yang diperbarui untuk tahun tertentu.
+ * Tahun 2026 menyinkronkan `payments` sekaligus `paymentsByYear['2026']` demi kompatibilitas penuh.
+ */
+export const updateResidentPaymentsForYear = (
+  resident: Resident,
+  year: string,
+  newYearPayments: YearlyPaymentsMap
+): Resident => {
+  return {
+    ...resident,
+    ...(year === BASE_APP_YEAR ? { payments: newYearPayments } : {}),
+    paymentsByYear: {
+      ...(resident.paymentsByYear || {}),
+      [year]: newYearPayments,
+    },
+  };
+};
+
+export interface CumulativeUnpaidItem {
+  year: string;
+  month: MonthKey;
+  label: string;
+  expected: number;
+  paid: number;
+  arrears: number;
+}
+
+export interface CumulativeArrearsSummary {
+  totalArrears: number;
+  currentYearArrears: number;
+  priorYearsArrears: number;
+  unpaidCount: number;
+  priorYearsCount: number;
+  items: CumulativeUnpaidItem[];
+}
+
+/**
+ * Menghitung rincian dan total akumulasi tunggakan warga secara kumulatif
+ * mulai dari tahun dasar (2026) sampai bulan batas (cutoffMonth) pada tahun target.
+ */
+export const getCumulativeArrearsSummary = (
+  resident: Resident,
+  profile: RTProfile | undefined,
+  cutoffMonth: MonthKey,
+  targetYear: string = BASE_APP_YEAR,
+  overrideYearPayments?: { year: string; payments: YearlyPaymentsMap }
+): CumulativeArrearsSummary => {
+  if (resident.isVacant) {
+    return {
+      totalArrears: 0,
+      currentYearArrears: 0,
+      priorYearsArrears: 0,
+      unpaidCount: 0,
+      priorYearsCount: 0,
+      items: [],
+    };
+  }
+
+  const startY = parseInt(BASE_APP_YEAR, 10) || 2026;
+  const endY = parseInt(targetYear, 10) || startY;
+  const cutoffIndex = MONTHS.indexOf(cutoffMonth);
+  const effectiveEndIndex = cutoffIndex >= 0 ? cutoffIndex : 0;
+
+  const items: CumulativeUnpaidItem[] = [];
+  let totalArrears = 0;
+  let currentYearArrears = 0;
+  let priorYearsArrears = 0;
+  let priorYearsCount = 0;
+
+  for (let y = startY; y <= endY; y++) {
+    const yStr = String(y);
+    const yearPayments =
+      overrideYearPayments && overrideYearPayments.year === yStr
+        ? overrideYearPayments.payments
+        : getResidentPaymentsForYear(resident, yStr);
+
+    const monthsInYear = y < endY ? MONTHS : MONTHS.slice(0, effectiveEndIndex + 1);
+
+    monthsInYear.forEach((m) => {
+      const expected = getRateForResidentMonth(resident, m, profile, yStr);
+      const p = yearPayments[m];
+      const paid = p && p.paid ? p.amount : 0;
+      if (!p || !p.paid || paid < expected) {
+        const arrears = Math.max(0, expected - paid);
+        items.push({
+          year: yStr,
+          month: m,
+          label: `${m} ${yStr}`,
+          expected,
+          paid,
+          arrears,
+        });
+        totalArrears += arrears;
+        if (y < endY) {
+          priorYearsArrears += arrears;
+          priorYearsCount++;
+        } else {
+          currentYearArrears += arrears;
+        }
+      }
+    });
+  }
+
+  return {
+    totalArrears,
+    currentYearArrears,
+    priorYearsArrears,
+    unpaidCount: items.length,
+    priorYearsCount,
+    items,
+  };
 };
 
 /**
@@ -106,7 +302,7 @@ export const formatDateIndo = (dateStr: string): string => {
   }
 };
 
-// Fungsi konversi angka ke terbilang bahasa Indonesia (resmi untuk kuitansi kas)
+// Fungsi konversi angka ke terbilang bahasa Indonesia (untuk kuitansi kas)
 export const terbilang = (angka: number): string => {
   const bilangan = [
     '',
@@ -336,12 +532,28 @@ export const getCleanRtRwTitle = (profile: { rtNumber?: string; rwNumber?: strin
 };
 
 /**
- * Menghitung tarif iuran standar/dasar untuk bulan tertentu berdasarkan pengaturan umum RTProfile
+ * Menghitung tarif iuran standar/dasar untuk bulan dan tahun tertentu berdasarkan pengaturan umum RTProfile
  */
 export const getBaseRateForMonth = (
   month: MonthKey,
-  profile?: RTProfile
+  profile?: RTProfile,
+  year: string = BASE_APP_YEAR
 ): number => {
+  if (profile?.yearlyMonthlyRates?.[year]?.[month] !== undefined) {
+    return profile.yearlyMonthlyRates[year]![month]!;
+  }
+
+  const numericYear = parseInt(year, 10);
+  if (!isNaN(numericYear) && numericYear > 2026) {
+    if (profile?.defaultMonthlyRate !== undefined && profile.defaultMonthlyRate > 0) {
+      return profile.defaultMonthlyRate;
+    }
+    if (profile?.monthlyRates?.Desember !== undefined) {
+      return profile.monthlyRates.Desember;
+    }
+    return 70000;
+  }
+
   if (profile?.monthlyRates && profile.monthlyRates[month] !== undefined) {
     return profile.monthlyRates[month]!;
   }
@@ -353,13 +565,14 @@ export const getBaseRateForMonth = (
 };
 
 /**
- * Menghitung besaran iuran final untuk warga tertentu pada bulan tertentu
+ * Menghitung besaran iuran final untuk warga tertentu pada bulan & tahun tertentu
  * Memperhitungkan: Tarif khusus (customMonthlyRate) ATAU Tarif Umum dikurangi Diskon Nominal (discountAmount)
  */
 export const getRateForResidentMonth = (
   resident: Resident,
   month: MonthKey,
-  profile?: RTProfile
+  profile?: RTProfile,
+  year: string = BASE_APP_YEAR
 ): number => {
   if (resident.isVacant) return 0;
 
@@ -369,7 +582,7 @@ export const getRateForResidentMonth = (
   }
 
   // Tarif standar umum bulan tersebut
-  const baseRate = getBaseRateForMonth(month, profile);
+  const baseRate = getBaseRateForMonth(month, profile, year);
 
   // Potongan/diskon nominal per warga
   const discount = resident.discountAmount || 0;

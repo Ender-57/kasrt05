@@ -34,6 +34,23 @@ export interface FamilyMemberItem {
   relation?: string; // Hubungan keluarga: Anak, Istri/Suami, Orang Tua, Mertua, Famili, ART, dll
 }
 
+export interface PaymentRecord {
+  paid: boolean;
+  amount: number;
+  paidAt?: string;
+  receiptNo?: string;
+  note?: string;
+  paymentMethod?: 'Tunai' | 'Transfer Bank' | 'QRIS RT';
+  isCorrected?: boolean;
+  correctionNote?: string;
+  correctedAt?: string;
+  adminFee?: number;
+}
+
+export type YearlyPaymentsMap = {
+  [key in MonthKey]?: PaymentRecord;
+};
+
 export interface Resident {
   id: string;
   houseNo: string;
@@ -43,21 +60,11 @@ export interface Resident {
   customRateReason?: string; // Alasan / keterangan tarif khusus (misal: "Kesepakatan Warga No. 83", "Keringanan Lansia", dll)
   discountAmount?: number; // (Opsional) Nominal potongan / diskon
   discountReason?: string; // (Opsional) Keterangan diskon
-  arrearsAmount: number; // Tunggakan per September
+  arrearsAmount: number; // Tunggakan per periode berjalan
   arrearsStatusText?: string; // 'LUNAS' or nominal
-  payments: {
-    [key in MonthKey]?: {
-      paid: boolean;
-      amount: number;
-      paidAt?: string;
-      receiptNo?: string;
-      note?: string;
-      paymentMethod?: 'Tunai' | 'Transfer Bank' | 'QRIS RT';
-      isCorrected?: boolean;
-      correctionNote?: string;
-      correctedAt?: string;
-      adminFee?: number;
-    };
+  payments: YearlyPaymentsMap; // Data pembayaran default (Tahun 2026 untuk kompatibilitas Firestore)
+  paymentsByYear?: {
+    [year: string]: YearlyPaymentsMap;
   };
   phone?: string;
   notes?: string;
@@ -153,7 +160,8 @@ export interface RTProfile {
   bankAccountHolder?: string;
   bankTransferNote?: string;
   defaultMonthlyRate?: number; // Besaran iuran bulanan default
-  monthlyRates?: { [key in MonthKey]?: number }; // Besaran iuran warga tiap bulan (Januari - Desember)
+  monthlyRates?: { [key in MonthKey]?: number }; // Besaran iuran warga tiap bulan (Januari - Desember, default 2026)
+  yearlyMonthlyRates?: { [year: string]: { [key in MonthKey]?: number } }; // Besaran iuran warga per tahun (2026, 2027, dst.)
 }
 
 export interface GoogleSyncState {

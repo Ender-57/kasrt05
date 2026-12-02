@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { X, Printer, Share2, CheckCircle2, Building, ShieldCheck, Download, Loader2, FileText } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { Resident, MonthKey, RTProfile } from '../types';
-import { formatRupiah, formatDateIndo, terbilang, getOfficerForDate, getCleanRtRwTitle, getCleanProfileName } from '../utils/formatters';
+import { formatRupiah, formatDateIndo, terbilang, getOfficerForDate, getCleanRtRwTitle, getCleanProfileName, getCurrentYearJakarta } from '../utils/formatters';
 
 interface ReceiptModalProps {
   isOpen: boolean;
@@ -15,6 +15,7 @@ interface ReceiptModalProps {
   paymentDate: string;
   profile: RTProfile;
   adminFee?: number;
+  duesYear?: string;
 }
 
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
@@ -28,6 +29,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   paymentDate,
   profile,
   adminFee,
+  duesYear,
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -75,6 +77,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   }, [isOpen]);
 
   if (!isOpen || !resident) return null;
+
+  const displayYear = duesYear || (paymentDate && /^\d{4}/.test(paymentDate) ? paymentDate.slice(0, 4) : getCurrentYearJakarta());
 
   // Mendapatkan pejabat bendahara yang aktif pada tanggal kuitansi / pembayaran diinput
   const treasurerOfficer = getOfficerForDate(profile, 'Bendahara', paymentDate);
@@ -129,7 +133,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     const message = `*BUKTI PEMBAYARAN IURAN RT*\n` +
       `No. Kuitansi: ${receiptNumber}\n` +
       `Warga: ${resident.name} (Rumah No. ${resident.houseNo})\n` +
-      `Iuran Bulan: ${monthsText} 2026\n` +
+      `Iuran Bulan: ${monthsText} ${displayYear}\n` +
       `Nominal Iuran: ${formatRupiah(totalAmount)} (${paymentMethod})\n` +
       adminFeeText +
       `Tanggal: ${formatDateIndo(paymentDate)}\n` +
@@ -335,7 +339,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                           key={m}
                           className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-100 text-emerald-800"
                         >
-                          ✓ {m} 2026
+                          ✓ {m} {displayYear}
                         </span>
                       ))}
                     </div>

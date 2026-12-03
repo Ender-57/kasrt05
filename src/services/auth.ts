@@ -1,6 +1,4 @@
-import { initializeApp, getApp, getApps } from 'firebase/app';
 import {
-  getAuth,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -10,10 +8,9 @@ import {
   User,
   signOut,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from './firebaseClient';
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const auth = getAuth(app);
+export { auth };
 
 const provider = new GoogleAuthProvider();
 provider.addScope('https://www.googleapis.com/auth/spreadsheets');
@@ -29,6 +26,11 @@ export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ) => {
+  if (!auth) {
+    if (onAuthFailure) onAuthFailure();
+    return () => {};
+  }
+
   // Catch redirect login result on boot (for mobile users)
   getRedirectResult(auth)
     .then((result) => {
@@ -61,6 +63,10 @@ export const initAuth = (
 };
 
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+  if (!auth) {
+    throw new Error('Konfigurasi Firebase belum tersedia di environment ini.');
+  }
+
   try {
     isSigningIn = true;
 
@@ -116,11 +122,14 @@ export const setCachedAccessToken = (token: string | null) => {
 };
 
 export const logoutGoogle = async () => {
-  await signOut(auth);
+  if (auth) {
+    await signOut(auth);
+  }
   setCachedAccessToken(null);
 };
 
 export const anonymousSignIn = async () => {
+  if (!auth) return null;
   try {
     return await signInAnonymously(auth);
   } catch (err) {

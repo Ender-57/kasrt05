@@ -1,6 +1,4 @@
-import { initializeApp, getApp, getApps } from 'firebase/app';
 import {
-  getFirestore,
   doc,
   setDoc,
   getDoc,
@@ -10,9 +8,8 @@ import {
   writeBatch,
   deleteDoc,
   updateDoc,
-  getDocFromServer,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { db } from './firebaseClient';
 import {
   Resident,
   CashTransaction,
@@ -29,10 +26,7 @@ import {
 } from '../data/initialData';
 import { resolveAdminPin, resolveSecretaryPin, isSha256 } from '../utils/crypto';
 
-// Initialize Firebase App safely
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-const dbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
-export const db = dbId ? getFirestore(app, dbId) : getFirestore(app);
+export { db };
 
 const PROFILE_DOC_ID = 'rt05_profile';
 const SYNC_STATE_DOC_ID = 'rt05_sync';
@@ -164,9 +158,11 @@ function initLocalStorageIfEmpty() {
  */
 export const seedInitialDataIfEmpty = async () => {
   initLocalStorageIfEmpty();
+  const firestore = db;
+  if (!firestore) return;
 
   try {
-    const profileRef = doc(db, 'profile', PROFILE_DOC_ID);
+    const profileRef = doc(firestore, 'profile', PROFILE_DOC_ID);
     const profileSnap = await getDoc(profileRef);
 
     if (!profileSnap.exists()) {
@@ -199,31 +195,31 @@ export const seedInitialDataIfEmpty = async () => {
     }
 
     // Check & seed Residents if collection in Firestore is empty
-    const resSnap = await getDocs(collection(db, 'residents'));
+    const resSnap = await getDocs(collection(firestore, 'residents'));
     if (resSnap.empty) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       INITIAL_RESIDENTS.forEach((r) => {
-        batch.set(doc(db, 'residents', r.id), sanitizeData(r));
+        batch.set(doc(firestore, 'residents', r.id), sanitizeData(r));
       });
       await batch.commit();
     }
 
     // Check & seed Transactions if collection in Firestore is empty
-    const txSnap = await getDocs(collection(db, 'transactions'));
+    const txSnap = await getDocs(collection(firestore, 'transactions'));
     if (txSnap.empty) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       INITIAL_TRANSACTIONS.forEach((t) => {
-        batch.set(doc(db, 'transactions', t.id), sanitizeData(t));
+        batch.set(doc(firestore, 'transactions', t.id), sanitizeData(t));
       });
       await batch.commit();
     }
 
     // Check & seed Debts if collection in Firestore is empty
-    const debtSnap = await getDocs(collection(db, 'debts'));
+    const debtSnap = await getDocs(collection(firestore, 'debts'));
     if (debtSnap.empty && INITIAL_DEBTS.length > 0) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       INITIAL_DEBTS.forEach((d) => {
-        batch.set(doc(db, 'debts', d.id), sanitizeData(d));
+        batch.set(doc(firestore, 'debts', d.id), sanitizeData(d));
       });
       await batch.commit();
     }
@@ -244,6 +240,11 @@ export const subscribeToProfile = (onUpdate: (profile: RTProfile) => void) => {
   onUpdate(cached);
 
   profileListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      profileListeners.delete(onUpdate);
+    };
+  }
 
   // 2. Attach Firestore listener with error handler
   const ref = doc(db, 'profile', PROFILE_DOC_ID);
@@ -287,6 +288,11 @@ export const subscribeToSyncState = (onUpdate: (syncState: GoogleSyncState) => v
   onUpdate(cached);
 
   syncStateListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      syncStateListeners.delete(onUpdate);
+    };
+  }
 
   const ref = doc(db, 'syncState', SYNC_STATE_DOC_ID);
   const unsub = onSnapshot(
@@ -316,6 +322,11 @@ export const subscribeToResidents = (onUpdate: (residents: Resident[]) => void) 
   onUpdate(initialList);
 
   residentsListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      residentsListeners.delete(onUpdate);
+    };
+  }
 
   const ref = collection(db, 'residents');
   const unsub = onSnapshot(
@@ -355,6 +366,11 @@ export const subscribeToTransactions = (onUpdate: (transactions: CashTransaction
   onUpdate(initialList);
 
   transactionsListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      transactionsListeners.delete(onUpdate);
+    };
+  }
 
   const ref = collection(db, 'transactions');
   const unsub = onSnapshot(
@@ -373,9 +389,11 @@ export const subscribeToTransactions = (onUpdate: (transactions: CashTransaction
         const activeList = fallback.length > 0 ? fallback : INITIAL_TRANSACTIONS;
         setLocalData(STORAGE_KEYS.TRANSACTIONS, activeList);
         notifyTransactions(activeList);
-        const batch = writeBatch(db);
-        activeList.forEach((t) => batch.set(doc(db, 'transactions', t.id), sanitizeData(t)));
-        batch.commit().catch(() => {});
+        if (db) {
+          const batch = writeBatch(db);
+          activeList.forEach((t) => batch.set(doc(db!, 'transactions', t.id), sanitizeData(t)));
+          batch.commit().catch(() => {});
+        }
       }
     },
     (error) => {
@@ -396,6 +414,11 @@ export const subscribeToDebts = (onUpdate: (debts: DebtItem[]) => void) => {
   onUpdate(initialList);
 
   debtsListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      debtsListeners.delete(onUpdate);
+    };
+  }
 
   const ref = collection(db, 'debts');
   const unsub = onSnapshot(
@@ -434,6 +457,11 @@ export const subscribeToIncidentalDues = (onUpdate: (programs: IncidentalDuesPro
   onUpdate(cached);
 
   incidentalListeners.add(onUpdate);
+  if (!db) {
+    return () => {
+      incidentalListeners.delete(onUpdate);
+    };
+  }
 
   const ref = collection(db, 'incidentalDues');
   const unsub = onSnapshot(
@@ -471,6 +499,7 @@ export const saveProfile = async (profile: RTProfile) => {
 
   setLocalData(STORAGE_KEYS.PROFILE, cleanProfile);
   notifyProfile(cleanProfile);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'profile', PROFILE_DOC_ID);
@@ -483,6 +512,7 @@ export const saveProfile = async (profile: RTProfile) => {
 export const saveSyncState = async (syncState: GoogleSyncState) => {
   setLocalData(STORAGE_KEYS.SYNC_STATE, syncState);
   notifySyncState(syncState);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'syncState', SYNC_STATE_DOC_ID);
@@ -505,6 +535,7 @@ export const saveResident = async (resident: Resident) => {
 
   setLocalData(STORAGE_KEYS.RESIDENTS, updated);
   notifyResidents(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'residents', resident.id);
@@ -520,6 +551,7 @@ export const deleteResident = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.RESIDENTS, updated);
   notifyResidents(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'residents', id);
@@ -555,6 +587,7 @@ export const saveResidentsBatch = async (newResidents: Resident[]) => {
   if (deletedIds.length === 0 && changedResidents.length === 0) {
     return;
   }
+  if (!db) return;
 
   // 3. Batch sync only diffs to Firestore
   try {
@@ -567,7 +600,7 @@ export const saveResidentsBatch = async (newResidents: Resident[]) => {
       const chunk = ops.slice(i, i + BATCH_SIZE);
       const batch = writeBatch(db);
       chunk.forEach((op) => {
-        const ref = doc(db, 'residents', op.id);
+        const ref = doc(db!, 'residents', op.id);
         if (op.type === 'delete') {
           batch.delete(ref);
         } else if (op.data) {
@@ -594,6 +627,7 @@ export const saveTransaction = async (tx: CashTransaction) => {
 
   setLocalData(STORAGE_KEYS.TRANSACTIONS, updated);
   notifyTransactions(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'transactions', tx.id);
@@ -609,6 +643,7 @@ export const deleteTransaction = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.TRANSACTIONS, updated);
   notifyTransactions(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'transactions', id);
@@ -631,6 +666,7 @@ export const saveDebt = async (debt: DebtItem) => {
 
   setLocalData(STORAGE_KEYS.DEBTS, updated);
   notifyDebts(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'debts', debt.id);
@@ -646,6 +682,7 @@ export const deleteDebt = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.DEBTS, updated);
   notifyDebts(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'debts', id);
@@ -678,6 +715,7 @@ export const saveDebtsBatch = async (debts: DebtItem[]) => {
   if (deletedIds.length === 0 && changedDebts.length === 0) {
     return;
   }
+  if (!db) return;
 
   // 3. Batch sync only diffs to Firestore
   try {
@@ -690,7 +728,7 @@ export const saveDebtsBatch = async (debts: DebtItem[]) => {
       const chunk = ops.slice(i, i + BATCH_SIZE);
       const batch = writeBatch(db);
       chunk.forEach((op) => {
-        const ref = doc(db, 'debts', op.id);
+        const ref = doc(db!, 'debts', op.id);
         if (op.type === 'delete') {
           batch.delete(ref);
         } else if (op.data) {
@@ -717,6 +755,7 @@ export const saveIncidentalDuesProgram = async (program: IncidentalDuesProgram) 
 
   setLocalData(STORAGE_KEYS.INCIDENTAL, updated);
   notifyIncidental(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'incidentalDues', program.id);
@@ -732,6 +771,7 @@ export const deleteIncidentalDuesProgram = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.INCIDENTAL, updated);
   notifyIncidental(updated);
+  if (!db) return;
 
   try {
     const ref = doc(db, 'incidentalDues', id);
@@ -762,6 +802,7 @@ export const resetDatabaseToInitial = async () => {
   notifyTransactions(INITIAL_TRANSACTIONS);
   notifyDebts(INITIAL_DEBTS);
   notifyIncidental([]);
+  if (!db) return;
 
   try {
     const batch = writeBatch(db);
@@ -786,17 +827,17 @@ export const resetDatabaseToInitial = async () => {
     debtSnap.forEach((d) => batch.delete(d.ref));
 
     INITIAL_RESIDENTS.forEach((r) => {
-      const ref = doc(db, 'residents', r.id);
+      const ref = doc(db!, 'residents', r.id);
       batch.set(ref, r);
     });
 
     INITIAL_TRANSACTIONS.forEach((t) => {
-      const ref = doc(db, 'transactions', t.id);
+      const ref = doc(db!, 'transactions', t.id);
       batch.set(ref, t);
     });
 
     INITIAL_DEBTS.forEach((d) => {
-      const ref = doc(db, 'debts', d.id);
+      const ref = doc(db!, 'debts', d.id);
       batch.set(ref, d);
     });
 
@@ -821,6 +862,7 @@ export const restoreDatabaseFromBackup = async (
   notifyProfile(restoredProfile);
   notifyResidents(restoredResidents);
   notifyTransactions(restoredTransactions);
+  if (!db) return;
 
   try {
     const batch = writeBatch(db);
@@ -835,12 +877,12 @@ export const restoreDatabaseFromBackup = async (
     batch.set(profileRef, restoredProfile);
 
     restoredResidents.forEach((r) => {
-      const ref = doc(db, 'residents', r.id);
+      const ref = doc(db!, 'residents', r.id);
       batch.set(ref, r);
     });
 
     restoredTransactions.forEach((t) => {
-      const ref = doc(db, 'transactions', t.id);
+      const ref = doc(db!, 'transactions', t.id);
       batch.set(ref, t);
     });
 

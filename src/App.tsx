@@ -435,7 +435,7 @@ export default function App() {
       />
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-20 md:py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-6">
         {activeTab === 'dues' && (
           <DuesTable
             residents={residents}
@@ -594,7 +594,7 @@ export default function App() {
 
       {/* Database Error Toast Notification */}
       {dbErrorMessage && (
-        <div className="fixed bottom-6 right-6 z-50 animate-bounce-in max-w-md">
+        <div className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-50 animate-bounce-in max-w-md">
           <div className="p-4 rounded-2xl bg-rose-900 text-white border border-rose-700 shadow-2xl flex items-start gap-3 text-xs">
             <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="flex-1 space-y-1">

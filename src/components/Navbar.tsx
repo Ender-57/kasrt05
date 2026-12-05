@@ -126,6 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
+    <>
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs">
       {/* Top Banner indicating Role Mode */}
       <div
@@ -530,6 +531,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
       </div>
+    </header>
 
       {/* Fixed Mobile Bottom Navigation Bar for iOS & Android */}
       <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-lg px-2 py-1.5 flex items-center justify-around pb-safe mobile-bottom-nav">
@@ -552,7 +554,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           {isMobileDuesOpen && (
-            <div className="absolute bottom-full left-0 mb-2.5 w-60 bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 z-50">
+            <div className="absolute bottom-full left-0 mb-2.5 w-60 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 z-50">
               <button
                 type="button"
                 onClick={() => handleSelectDuesOption('MONTHLY')}
@@ -610,7 +612,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           {isMobileCashbookOpen && (
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 z-50">
+            <div className="absolute bottom-full -left-6 mb-2.5 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 z-50">
               <button
                 type="button"
                 onClick={() => handleSelectBookOption('cash')}
@@ -708,6 +710,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         )}
       </div>
-    </header>
+    </>
   );
 };

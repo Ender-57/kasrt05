@@ -79,6 +79,7 @@ interface DuesTableProps {
   incidentalPrograms?: IncidentalDuesProgram[];
   onSaveIncidentalProgram?: (program: IncidentalDuesProgram) => Promise<void>;
   onDeleteIncidentalProgram?: (id: string) => Promise<void>;
+  activeDuesTab?: 'MONTHLY' | 'INCIDENTAL';
 }
 
 export const DuesTable: React.FC<DuesTableProps> = ({
@@ -92,9 +93,9 @@ export const DuesTable: React.FC<DuesTableProps> = ({
   incidentalPrograms = [],
   onSaveIncidentalProgram,
   onDeleteIncidentalProgram,
+  activeDuesTab = 'MONTHLY',
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeDuesTab, setActiveDuesTab] = useState<'MONTHLY' | 'INCIDENTAL'>('MONTHLY');
   const [filterTab, setFilterTab] = useState<'ALL' | 'LUNAS' | 'NUNGGAK' | 'KOSONG'>('ALL');
   const [copiedBankNo, setCopiedBankNo] = useState(false);
   const [selectedArrearsResident, setSelectedArrearsResident] = useState<Resident | null>(null);
@@ -1372,261 +1373,234 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         </div>
       )}
 
-      {/* Tab Switcher: Iuran Rutin vs Iuran Insidentil + Year Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex bg-slate-100 p-1.5 rounded-2xl max-w-lg w-full border border-slate-200 gap-1.5 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveDuesTab('MONTHLY')}
-            className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
-              activeDuesTab === 'MONTHLY'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
-            }`}
-          >
-            Iuran Bulanan (Rutin)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveDuesTab('INCIDENTAL')}
-            className={`flex-1 py-2.5 px-6 text-sm font-extrabold rounded-xl transition-all cursor-pointer text-center ${
-              activeDuesTab === 'INCIDENTAL'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200/40'
-            }`}
-          >
-            Iuran Insidentil (Khusus)
-          </button>
-        </div>
-
-        {activeDuesTab === 'MONTHLY' && (
-          <div className="inline-flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl border border-emerald-200 shadow-2xs self-start sm:self-auto">
-            <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">Tahun Buku:</span>
-            <select
-              value={selectedYear}
-              onChange={(e) => handleYearChange(e.target.value)}
-              className="bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-1 text-xs font-extrabold text-emerald-900 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-              title="Pilih tahun pembukuan iuran warga"
-            >
-              {availableYears.map((yr) => (
-                <option key={yr} value={yr}>
-                  Tahun {yr}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
       {activeDuesTab === 'MONTHLY' ? (
         <>
-          {/* Quick Resident Search Dropdown Section */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-100 text-emerald-800 rounded-xl shrink-0">
-            <Search className="w-5 h-5 text-emerald-700" />
-          </div>
-          <div>
-            <h3 className="font-bold text-xs sm:text-sm text-slate-900 leading-tight">
-              Cek Data Tunggakan Anda di sini !!
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Pilih nomor rumah &amp; nama warga untuk melihat rincian akumulasi tunggakan ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth} ${selectedYear}` : `s.d. ${cutoffMonth} ${selectedYear}`})
-            </p>
-          </div>
-        </div>
+          {/* Top Statistic Highlights */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
+              <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wider truncate">Total Rumah</span>
+                <Home className="w-4 h-4 text-slate-400 shrink-0" />
+              </div>
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 font-mono truncate">
+                {stats.totalHouses} <span className="text-xs font-normal text-slate-500">Rumah</span>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 truncate">
+                <span className="text-emerald-600 font-semibold">{stats.totalHouses - stats.vacantCount} Terisi</span>
+                <span>•</span>
+                <span className="text-slate-400">{stats.vacantCount} Kosong</span>
+              </div>
+            </div>
 
-        <div className="relative w-full sm:w-80 shrink-0">
-          <select
-            value=""
-            onChange={(e) => {
-              const resId = e.target.value;
-              if (resId) {
-                const found = residents.find((r) => r.id === resId);
-                if (found) {
-                  setSelectedArrearsResident(found);
-                }
-              }
-            }}
-            className="w-full pl-3.5 pr-8 py-2.5 bg-emerald-50/80 hover:bg-emerald-100/80 border border-emerald-300 rounded-xl text-xs font-bold text-emerald-950 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer transition-colors shadow-2xs"
-          >
-            <option value="" disabled>
-              Klik untuk cari data anda!
-            </option>
-            {residents
-              .slice()
-              .sort((a, b) => a.houseNo.localeCompare(b.houseNo, undefined, { numeric: true }))
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  No. {r.houseNo} - {r.name} {r.isVacant ? '(Rumah Kosong)' : ''}
-                </option>
-              ))}
-          </select>
-        </div>
-      </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
+              <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wider truncate">Iuran Terkumpul</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              </div>
+              <div className="text-lg sm:text-xl lg:text-2xl font-bold text-emerald-700 font-mono tracking-tight truncate" title={formatRupiah(stats.totalCollected)}>
+                {formatRupiah(stats.totalCollected)}
+              </div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1 truncate">
+                {selectedYear === currentYearStr ? `Tahun ${selectedYear} Berjalan` : `Buku Iuran Tahun ${selectedYear}`}
+              </div>
+            </div>
 
-      {/* Top Statistic Highlights */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider truncate">Total Rumah</span>
-            <Home className="w-4 h-4 text-slate-400 shrink-0" />
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 font-mono truncate">
-            {stats.totalHouses} <span className="text-xs font-normal text-slate-500">Rumah</span>
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 truncate">
-            <span className="text-emerald-600 font-semibold">{stats.totalHouses - stats.vacantCount} Terisi</span>
-            <span>•</span>
-            <span className="text-slate-400">{stats.vacantCount} Kosong</span>
-          </div>
-        </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
+              <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wider truncate">Total Tunggakan</span>
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              </div>
+              <div className="text-lg sm:text-xl lg:text-2xl font-bold text-amber-700 font-mono tracking-tight truncate" title={formatRupiah(stats.totalArrears)}>
+                {formatRupiah(stats.totalArrears)}
+              </div>
+              <div className="text-[11px] text-amber-600 font-medium mt-1 truncate" title={Number(selectedYear) > 2026 ? `Akumulasi tunggakan 2026 s.d. ${cutoffMonth} ${selectedYear}` : `Tunggakan s.d. ${cutoffMonth} ${selectedYear}`}>
+                {stats.nunggakCount} Rumah Menunggak ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth}` : `s.d. ${cutoffMonth}`})
+              </div>
+            </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider truncate">Iuran Terkumpul</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
+              <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wider truncate">Kepatuhan Warga</span>
+                <span className="text-xs font-bold text-indigo-600 font-mono shrink-0">{stats.complianceRate}%</span>
+              </div>
+              <div className="text-xl sm:text-2xl font-bold text-indigo-700 font-mono truncate">
+                {stats.lunasCount} <span className="text-xs font-normal text-slate-500">LUNAS</span>
+              </div>
+              <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
+                <div
+                  className="bg-indigo-600 h-1.5 rounded-full transition-all duration-500"
+                  style={{ width: `${stats.complianceRate}%` }}
+                ></div>
+              </div>
+            </div>
           </div>
-          <div className="text-lg sm:text-xl lg:text-2xl font-bold text-emerald-700 font-mono tracking-tight truncate" title={formatRupiah(stats.totalCollected)}>
-            {formatRupiah(stats.totalCollected)}
-          </div>
-          <div className="text-[11px] text-emerald-600 font-medium mt-1 truncate">
-            {selectedYear === currentYearStr ? `Tahun ${selectedYear} Berjalan` : `Buku Iuran Tahun ${selectedYear}`}
-          </div>
-        </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider truncate">Total Tunggakan</span>
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-          </div>
-          <div className="text-lg sm:text-xl lg:text-2xl font-bold text-amber-700 font-mono tracking-tight truncate" title={formatRupiah(stats.totalArrears)}>
-            {formatRupiah(stats.totalArrears)}
-          </div>
-          <div className="text-[11px] text-amber-600 font-medium mt-1 truncate" title={Number(selectedYear) > 2026 ? `Akumulasi tunggakan 2026 s.d. ${cutoffMonth} ${selectedYear}` : `Tunggakan s.d. ${cutoffMonth} ${selectedYear}`}>
-            {stats.nunggakCount} Rumah Menunggak ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth}` : `s.d. ${cutoffMonth}`})
-          </div>
-        </div>
+          {/* Unified Card: Tarif & Tahun Buku + Cek Tunggakan + Filter, Pencarian & Cetak PDF */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden divide-y divide-slate-200/80">
+            {/* Row 1: Official Tariff Notice & Tahun Buku Selector */}
+            <div className="bg-slate-900 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl shrink-0">
+                  <Info className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-200 text-sm">Tarif Iuran Rutin Bulanan Warga (Tahun {selectedYear})</p>
+                  <p className="text-slate-400 mt-0.5">
+                    {(() => {
+                      const janRate = getBaseRateForMonth('Januari', profile, selectedYear);
+                      const junRate = getBaseRateForMonth('Juni', profile, selectedYear);
+                      const decRate = getBaseRateForMonth('Desember', profile, selectedYear);
+                      if (janRate === junRate && junRate === decRate) {
+                        return (
+                          <>
+                            • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k / bulan (Januari - Desember)
+                          </>
+                        );
+                      }
+                      return (
+                        <>
+                          • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k (Jan-Mei) &amp; Rp {(junRate / 1000).toLocaleString('id-ID')}k (Jun-Des)
+                        </>
+                      );
+                    })()}
+                    {profile.defaultMonthlyRate ? ` / Default Rp ${(profile.defaultMonthlyRate / 1000).toLocaleString('id-ID')}k` : ''}
+                  </p>
+                </div>
+              </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between text-slate-500 mb-1 gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider truncate">Kepatuhan Warga</span>
-            <span className="text-xs font-bold text-indigo-600 font-mono shrink-0">{stats.complianceRate}%</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-indigo-700 font-mono truncate">
-            {stats.lunasCount} <span className="text-xs font-normal text-slate-500">LUNAS</span>
-          </div>
-          <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
-            <div
-              className="bg-indigo-600 h-1.5 rounded-full transition-all duration-500"
-              style={{ width: `${stats.complianceRate}%` }}
-            ></div>
-          </div>
-        </div>
-      </div>
+              <div className="inline-flex items-center gap-2 bg-slate-800/90 px-3 py-2 rounded-xl border border-slate-700/80 self-start sm:self-center shrink-0">
+                <Calendar className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="text-xs font-semibold text-slate-300 whitespace-nowrap">Tahun Buku:</span>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => handleYearChange(e.target.value)}
+                  className="bg-slate-900 border border-emerald-500/50 rounded-lg px-2.5 py-1 text-xs font-extrabold text-emerald-300 focus:outline-hidden focus:ring-2 focus:ring-emerald-400 cursor-pointer"
+                  title="Pilih tahun pembukuan iuran warga"
+                >
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={yr} className="bg-slate-900 text-white">
+                      Tahun {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-      {/* Official Tariff Notice */}
-      <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl shrink-0">
-            <Info className="w-4 h-4" />
-          </div>
-          <div>
-            <p className="font-semibold text-slate-200 text-sm">Tarif Iuran Rutin Bulanan Warga (Tahun {selectedYear})</p>
-            <p className="text-slate-400 mt-0.5">
-              {(() => {
-                const janRate = getBaseRateForMonth('Januari', profile, selectedYear);
-                const junRate = getBaseRateForMonth('Juni', profile, selectedYear);
-                const decRate = getBaseRateForMonth('Desember', profile, selectedYear);
-                if (janRate === junRate && junRate === decRate) {
-                  return (
-                    <>
-                      • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k / bulan (Januari - Desember)
-                    </>
-                  );
-                }
-                return (
-                  <>
-                    • <strong>Tarif Umum {selectedYear}:</strong> Rp {(janRate / 1000).toLocaleString('id-ID')}k (Jan-Mei) &amp; Rp {(junRate / 1000).toLocaleString('id-ID')}k (Jun-Des)
-                  </>
-                );
-              })()}
-              {profile.defaultMonthlyRate ? ` / Default Rp ${(profile.defaultMonthlyRate / 1000).toLocaleString('id-ID')}k` : ''} 
-            </p>
-          </div>
-        </div>
-      </div>
+            {/* Row 2: Quick Resident Arrears Lookup */}
+            <div className="bg-emerald-50/50 p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-100 text-emerald-800 rounded-xl shrink-0">
+                  <Search className="w-4 h-4 text-emerald-700" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900 leading-tight">
+                    Cek Data Tunggakan Anda di sini !!
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Pilih nomor rumah &amp; nama warga untuk melihat rincian akumulasi tunggakan ({Number(selectedYear) > 2026 ? `2026 s.d. ${cutoffMonth} ${selectedYear}` : `s.d. ${cutoffMonth} ${selectedYear}`})
+                  </p>
+                </div>
+              </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-          <button
-            onClick={() => setFilterTab('ALL')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              filterTab === 'ALL'
-                ? 'bg-slate-900 text-white shadow-2xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Semua Rumah ({residents.length})
-          </button>
-          <button
-            onClick={() => setFilterTab('LUNAS')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              filterTab === 'LUNAS'
-                ? 'bg-emerald-600 text-white shadow-2xs'
-                : 'text-emerald-700 hover:bg-emerald-50'
-            }`}
-          >
-            Lunas ({stats.lunasCount})
-          </button>
-          <button
-            onClick={() => setFilterTab('NUNGGAK')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              filterTab === 'NUNGGAK'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'text-amber-700 hover:bg-amber-50'
-            }`}
-          >
-            Menunggak ({stats.nunggakCount})
-          </button>
-          <button
-            onClick={() => setFilterTab('KOSONG')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              filterTab === 'KOSONG'
-                ? 'bg-slate-600 text-white shadow-2xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Rumah Kosong ({stats.vacantCount})
-          </button>
-        </div>
+              <div className="relative w-full sm:w-80 shrink-0">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const resId = e.target.value;
+                    if (resId) {
+                      const found = residents.find((r) => r.id === resId);
+                      if (found) {
+                        setSelectedArrearsResident(found);
+                      }
+                    }
+                  }}
+                  className="w-full pl-3.5 pr-8 py-2 bg-white hover:bg-emerald-50/70 border border-emerald-300 rounded-xl text-xs font-bold text-emerald-950 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer transition-colors shadow-2xs"
+                >
+                  <option value="" disabled>
+                    Klik untuk cari data anda!
+                  </option>
+                  {residents
+                    .slice()
+                    .sort((a, b) => a.houseNo.localeCompare(b.houseNo, undefined, { numeric: true }))
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        No. {r.houseNo} - {r.name} {r.isVacant ? '(Rumah Kosong)' : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
 
-        {/* Search & Print actions */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
-          <div className="relative w-full md:w-64">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari no. rumah / nama warga..."
-              className="w-full pl-9 pr-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
-            />
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            {/* Row 3: Filter Pills, Search & Print PDF */}
+            <div className="p-3.5 sm:px-4 flex flex-col md:flex-row items-center justify-between gap-3">
+              {/* Filter Pills */}
+              <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
+                <button
+                  onClick={() => setFilterTab('ALL')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    filterTab === 'ALL'
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Semua Rumah ({residents.length})
+                </button>
+                <button
+                  onClick={() => setFilterTab('LUNAS')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    filterTab === 'LUNAS'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-emerald-700 hover:bg-emerald-50'
+                  }`}
+                >
+                  Lunas ({stats.lunasCount})
+                </button>
+                <button
+                  onClick={() => setFilterTab('NUNGGAK')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    filterTab === 'NUNGGAK'
+                      ? 'bg-amber-600 text-white shadow-2xs'
+                      : 'text-amber-700 hover:bg-amber-50'
+                  }`}
+                >
+                  Menunggak ({stats.nunggakCount})
+                </button>
+                <button
+                  onClick={() => setFilterTab('KOSONG')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    filterTab === 'KOSONG'
+                      ? 'bg-slate-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Rumah Kosong ({stats.vacantCount})
+                </button>
+              </div>
+
+              {/* Search & Print actions */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
+                <div className="relative w-full md:w-64">
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Cari no. rumah / nama warga..."
+                    className="w-full pl-9 pr-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePrintTable}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-2xs border border-rose-700 cursor-pointer whitespace-nowrap"
+                  title="Cetak tabel rekap iuran ke PDF/Kertas"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak PDF</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handlePrintTable}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-2xs border border-rose-700 cursor-pointer whitespace-nowrap"
-            title="Cetak tabel rekap iuran ke PDF/Kertas"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak PDF</span>
-          </button>
-        </div>
-      </div>
 
       {/* Main Dues Table (Exact matrix matching user CSV) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">

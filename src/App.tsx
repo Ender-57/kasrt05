@@ -52,6 +52,8 @@ import {
 export default function App() {
   // Navigation State
   const [activeTab, setActiveTab] = useState<'dues' | 'residents' | 'cashbook' | 'report' | 'officers' | 'settings'>('dues');
+  const [activeDuesTab, setActiveDuesTab] = useState<'MONTHLY' | 'INCIDENTAL'>('MONTHLY');
+  const [activeBookTab, setActiveBookTab] = useState<'cash' | 'debts' | 'salaries'>('cash');
 
   // Role: Viewer (Warga) vs Admin (Pengurus RT) with persistent session & 30-min auto-logout
   const {
@@ -409,6 +411,18 @@ export default function App() {
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        activeDuesTab={activeDuesTab}
+        onSelectDuesTab={(duesTab) => {
+          setActiveDuesTab(duesTab);
+          setActiveTab('dues');
+        }}
+        activeBookTab={activeBookTab}
+        onSelectBookTab={(bookTab) => {
+          setActiveBookTab(bookTab);
+          setActiveTab('cashbook');
+        }}
+        activeDebtsCount={debts.filter((d) => d.status === 'BELUM_LUNAS').length}
+        salariesCount={transactions.filter((tx) => tx.category === 'Gaji & Honor').length}
         isAdmin={isAdmin}
         isSecretary={isSecretary}
         onRequestAdmin={() => setIsAdminAuthModalOpen(true)}
@@ -428,6 +442,7 @@ export default function App() {
             transactions={transactions}
             isAdmin={isAdmin}
             profile={profile}
+            activeDuesTab={activeDuesTab}
             onUpdateResidents={handleUpdateResidents}
             onAddTransaction={handleAddTransaction}
             onViewReceipt={handleViewReceipt}
@@ -443,6 +458,7 @@ export default function App() {
             debts={debts}
             isAdmin={isAdmin}
             profile={profile}
+            activeBookTab={activeBookTab}
             onAddTransaction={handleAddTransaction}
             onUpdateTransaction={handleUpdateTransaction}
             onDeleteTransaction={handleDeleteTransaction}

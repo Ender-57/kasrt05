@@ -84,6 +84,7 @@ interface CashbookProps {
   onUpdateTransaction: (tx: CashTransaction) => void;
   onDeleteTransaction: (id: string) => void;
   onUpdateDebts: (debts: DebtItem[]) => void;
+  activeBookTab?: 'cash' | 'debts' | 'salaries';
 }
 
 const CATEGORIES: TransactionCategory[] = [
@@ -113,8 +114,8 @@ export const Cashbook: React.FC<CashbookProps> = ({
   onUpdateTransaction,
   onDeleteTransaction,
   onUpdateDebts,
+  activeBookTab = 'cash',
 }) => {
-  const [activeBookTab, setActiveBookTab] = useState<'cash' | 'debts' | 'salaries'>('cash');
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | TransactionType>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | TransactionCategory>('ALL');
@@ -1688,43 +1689,6 @@ export const Cashbook: React.FC<CashbookProps> = ({
             </span>
           </div>
         </div>
-      </div>
-
-      {/* Sub-tab Switcher: Buku Kas Operasional vs Pengelolaan Utang Piutang vs Pengelolaan Gaji */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-        <button
-          onClick={() => setActiveBookTab('cash')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-            activeBookTab === 'cash'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Wallet className="w-4 h-4 text-emerald-400" />
-          <span>Buku Kas Operasional RT</span>
-        </button>
-        <button
-          onClick={() => setActiveBookTab('debts')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-            activeBookTab === 'debts'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-          <span>Pengelolaan Utang & Piutang ({debts.filter(d => d.status === 'BELUM_LUNAS').length} Aktif)</span>
-        </button>
-        <button
-          onClick={() => setActiveBookTab('salaries')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-            activeBookTab === 'salaries'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-          <span>Pengelolaan Gaji ({transactions.filter(tx => tx.category === 'Gaji & Honor').length} Catatan)</span>
-        </button>
       </div>
 
       {activeBookTab === 'debts' && (

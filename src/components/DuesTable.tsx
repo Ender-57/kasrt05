@@ -1052,7 +1052,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
           attachmentUrl = driveRes.webViewLink;
         } else {
           attachmentName = formattedFileName;
-          if (formFile.size < 800 * 1024) {
+          if (formFile.size < 650 * 1024) {
             attachmentUrl = await readFileAsDataUrl(formFile);
           } else {
             attachmentUrl = URL.createObjectURL(formFile);
@@ -1062,7 +1062,7 @@ export const DuesTable: React.FC<DuesTableProps> = ({
         console.error('Drive upload error:', err);
         const formattedFileName = formatAttachmentFileName(today, duesDescription, formFile.name);
         attachmentName = formattedFileName;
-        if (formFile.size < 800 * 1024) {
+        if (formFile.size < 650 * 1024) {
           attachmentUrl = await readFileAsDataUrl(formFile);
         } else {
           attachmentUrl = URL.createObjectURL(formFile);

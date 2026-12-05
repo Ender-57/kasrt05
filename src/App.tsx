@@ -46,6 +46,7 @@ import {
   restoreDatabaseFromBackup,
   saveResidentsBatch,
   saveDebtsBatch,
+  subscribeToDbErrors,
 } from './services/db';
 
 export default function App() {
@@ -130,6 +131,10 @@ export default function App() {
       if (active) setIncidentalPrograms(updatedIncidental);
     });
 
+    const unsubDbErrors = subscribeToDbErrors((errorMsg) => {
+      if (active) setDbErrorMessage(errorMsg);
+    });
+
     // Seed initial data asynchronously in background if first boot
     seedInitialDataIfEmpty().catch((err) => {
       console.warn('Background seed note:', err);
@@ -143,6 +148,7 @@ export default function App() {
       if (unsubDebts) unsubDebts();
       if (unsubSyncState) unsubSyncState();
       if (unsubIncidental) unsubIncidental();
+      if (unsubDbErrors) unsubDbErrors();
     };
   }, []);
 
@@ -219,9 +225,10 @@ export default function App() {
   // Add transaction helper (writes to Firestore)
   const handleAddTransaction = async (newTx: Omit<CashTransaction, 'id'>) => {
     try {
+      const uniqueSuffix = Math.random().toString(36).slice(2, 6);
       const tx: CashTransaction = {
         ...newTx,
-        id: `tx-${Date.now()}`,
+        id: `tx-${Date.now()}-${uniqueSuffix}`,
       };
       await saveTransaction(tx);
     } catch (err: unknown) {

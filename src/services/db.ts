@@ -9,7 +9,7 @@ import {
   deleteDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db } from './firebaseClient';
+import { auth, db, testFirestoreConnection } from './firebaseClient';
 import {
   Resident,
   CashTransaction,
@@ -69,6 +69,91 @@ const debtsListeners = new Set<(debts: DebtItem[]) => void>();
 const syncStateListeners = new Set<(syncState: GoogleSyncState) => void>();
 const incidentalListeners = new Set<(programs: IncidentalDuesProgram[]) => void>();
 
+const dbErrorListeners = new Set<(message: string | null) => void>();
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+let lastFirestoreResidentsMap: Map<string, Resident> | null = null;
+let lastFirestoreDebtsMap: Map<string, DebtItem> | null = null;
+
+function notifyDbError(message: string | null) {
+  dbErrorListeners.forEach((fn) => fn(message));
+}
+
+export const subscribeToDbErrors = (onError: (message: string | null) => void) => {
+  dbErrorListeners.add(onError);
+  return () => {
+    dbErrorListeners.delete(onError);
+  };
+};
+
+function formatFriendlyFirestoreError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'not-found' || raw.includes('NOT_FOUND')) {
+    return 'Database Firestore tidak ditemukan. Pastikan VITE_FIREBASE_DATABASE_ID sesuai dengan firestoreDatabaseId.';
+  }
+  if (code === 'permission-denied' || raw.includes('Missing or insufficient permissions')) {
+    return 'Akses tulis ke Firestore ditolak (permission-denied). Periksa Firestore Rules Anda.';
+  }
+  if (code === 'resource-exhausted' || raw.includes('Quota exceeded')) {
+    return 'Kuota harian Firestore telah habis (Quota exceeded). Data sementara tersimpan di browser.';
+  }
+  if (raw.includes('exceeds the maximum allowed size') || raw.includes('1048576')) {
+    return 'Ukuran data/lampiran melebihi batas 1MB Firestore. Gunakan lampiran gambar berukuran lebih kecil (<650KB) atau Google Drive.';
+  }
+  if (raw.includes('the client is offline')) {
+    return 'Perangkat offline atau gagal menjangkau server Firestore.';
+  }
+  return `Gagal sinkronisasi ke Firestore: ${raw}`;
+}
+
+function reportFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth?.currentUser?.uid ?? null,
+      email: auth?.currentUser?.email ?? null,
+      emailVerified: auth?.currentUser?.emailVerified ?? null,
+      isAnonymous: auth?.currentUser?.isAnonymous ?? null,
+      tenantId: auth?.currentUser?.tenantId ?? null,
+      providerInfo:
+        auth?.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error:', JSON.stringify(errInfo));
+  notifyDbError(formatFriendlyFirestoreError(error));
+}
+
 function notifyProfile(profile: RTProfile) {
   profileListeners.forEach((fn) => fn(profile));
 }
@@ -94,11 +179,14 @@ function notifyIncidental(programs: IncidentalDuesProgram[]) {
 }
 
 /**
- * Helper to recursively remove undefined fields from data before saving to Firestore.
+ * Helper to recursively remove undefined fields and non-finite numbers before saving to Firestore.
  */
 export function sanitizeData<T>(obj: T): T {
   if (obj === null || obj === undefined) {
     return null as unknown as T;
+  }
+  if (typeof obj === 'number' && !Number.isFinite(obj)) {
+    return 0 as unknown as T;
   }
   if (Array.isArray(obj)) {
     return obj.map(sanitizeData) as unknown as T;
@@ -114,9 +202,6 @@ export function sanitizeData<T>(obj: T): T {
   }
   return obj;
 }
-
-const DATA_VERSION = 'v4_mutasi_rekening_lengkap_67_transaksi';
-const DATA_VERSION_KEY = 'rt05_data_version';
 
 /**
  * Initializes local storage cache with initial data if empty or outdated
@@ -158,6 +243,11 @@ function initLocalStorageIfEmpty() {
  */
 export const seedInitialDataIfEmpty = async () => {
   initLocalStorageIfEmpty();
+  const conn = await testFirestoreConnection();
+  if (!conn.ok) {
+    if (conn.error) notifyDbError(conn.error);
+    return;
+  }
   const firestore = db;
   if (!firestore) return;
 
@@ -224,10 +314,7 @@ export const seedInitialDataIfEmpty = async () => {
       await batch.commit();
     }
   } catch (err: unknown) {
-    console.warn(
-      'Database seed note:',
-      err instanceof Error ? err.message : String(err)
-    );
+    reportFirestoreError(err, OperationType.WRITE, 'seed');
   }
 };
 
@@ -338,6 +425,7 @@ export const subscribeToResidents = (onUpdate: (residents: Resident[]) => void) 
           list.push(d.data() as Resident);
         });
         list.sort((a, b) => a.houseNo.localeCompare(b.houseNo, undefined, { numeric: true }));
+        lastFirestoreResidentsMap = new Map(list.map((r) => [r.id, r]));
         setLocalData(STORAGE_KEYS.RESIDENTS, list);
         notifyResidents(list);
       } else {
@@ -349,7 +437,7 @@ export const subscribeToResidents = (onUpdate: (residents: Resident[]) => void) 
       }
     },
     (error) => {
-      console.warn('Residents subscription notice:', error.message);
+      reportFirestoreError(error, OperationType.LIST, 'residents');
     }
   );
 
@@ -397,7 +485,7 @@ export const subscribeToTransactions = (onUpdate: (transactions: CashTransaction
       }
     },
     (error) => {
-      console.warn('Transactions subscription notice:', error.message);
+      reportFirestoreError(error, OperationType.LIST, 'transactions');
     }
   );
 
@@ -430,6 +518,7 @@ export const subscribeToDebts = (onUpdate: (debts: DebtItem[]) => void) => {
           list.push(d.data() as DebtItem);
         });
         list.sort((a, b) => b.date.localeCompare(a.date));
+        lastFirestoreDebtsMap = new Map(list.map((d) => [d.id, d]));
         setLocalData(STORAGE_KEYS.DEBTS, list);
         notifyDebts(list);
       } else {
@@ -441,7 +530,7 @@ export const subscribeToDebts = (onUpdate: (debts: DebtItem[]) => void) => {
       }
     },
     (error) => {
-      console.warn('Debts subscription notice:', error.message);
+      reportFirestoreError(error, OperationType.LIST, 'debts');
     }
   );
 
@@ -499,13 +588,17 @@ export const saveProfile = async (profile: RTProfile) => {
 
   setLocalData(STORAGE_KEYS.PROFILE, cleanProfile);
   notifyProfile(cleanProfile);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Perubahan profil hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'profile', PROFILE_DOC_ID);
     await setDoc(ref, sanitizeData(cleanProfile));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore profile save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `profile/${PROFILE_DOC_ID}`);
   }
 };
 
@@ -518,7 +611,7 @@ export const saveSyncState = async (syncState: GoogleSyncState) => {
     const ref = doc(db, 'syncState', SYNC_STATE_DOC_ID);
     await setDoc(ref, sanitizeData(syncState));
   } catch (err) {
-    console.warn('Firestore sync state save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `syncState/${SYNC_STATE_DOC_ID}`);
   }
 };
 
@@ -535,13 +628,20 @@ export const saveResident = async (resident: Resident) => {
 
   setLocalData(STORAGE_KEYS.RESIDENTS, updated);
   notifyResidents(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Data warga baru hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'residents', resident.id);
     await setDoc(ref, sanitizeData(resident));
+    if (lastFirestoreResidentsMap) {
+      lastFirestoreResidentsMap.set(resident.id, resident);
+    }
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore resident save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `residents/${resident.id}`);
   }
 };
 
@@ -551,13 +651,20 @@ export const deleteResident = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.RESIDENTS, updated);
   notifyResidents(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Penghapusan hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'residents', id);
     await deleteDoc(ref);
+    if (lastFirestoreResidentsMap) {
+      lastFirestoreResidentsMap.delete(id);
+    }
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore resident delete note:', err);
+    reportFirestoreError(err, OperationType.DELETE, `residents/${id}`);
   }
 };
 
@@ -572,13 +679,19 @@ export const saveResidentsBatch = async (newResidents: Resident[]) => {
   setLocalData(STORAGE_KEYS.RESIDENTS, sorted);
   notifyResidents(sorted);
 
-  // 2. Diff against cached data
-  const newMap = new Map(sorted.map((r) => [r.id, r]));
-  const cachedMap = new Map(cachedResidents.map((r) => [r.id, r]));
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Data warga hanya tersimpan di browser ini.');
+    return;
+  }
 
-  const deletedIds = cachedResidents.filter((r) => !newMap.has(r.id)).map((r) => r.id);
+  // 2. Diff against last confirmed Firestore state (or cached fallback if snapshot hasn't arrived yet)
+  const newMap = new Map(sorted.map((r) => [r.id, r]));
+  const baselineMap =
+    lastFirestoreResidentsMap ?? new Map(cachedResidents.map((r) => [r.id, r]));
+
+  const deletedIds = Array.from(baselineMap.keys()).filter((id) => !newMap.has(id));
   const changedResidents = sorted.filter((r) => {
-    const old = cachedMap.get(r.id);
+    const old = baselineMap.get(r.id);
     if (!old) return true;
     return JSON.stringify(old) !== JSON.stringify(r);
   });
@@ -587,7 +700,6 @@ export const saveResidentsBatch = async (newResidents: Resident[]) => {
   if (deletedIds.length === 0 && changedResidents.length === 0) {
     return;
   }
-  if (!db) return;
 
   // 3. Batch sync only diffs to Firestore
   try {
@@ -609,8 +721,10 @@ export const saveResidentsBatch = async (newResidents: Resident[]) => {
       });
       await batch.commit();
     }
+    lastFirestoreResidentsMap = new Map(sorted.map((r) => [r.id, r]));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore residents batch save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, 'residents');
   }
 };
 
@@ -627,13 +741,17 @@ export const saveTransaction = async (tx: CashTransaction) => {
 
   setLocalData(STORAGE_KEYS.TRANSACTIONS, updated);
   notifyTransactions(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Transaksi baru hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'transactions', tx.id);
     await setDoc(ref, sanitizeData(tx));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore transaction save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `transactions/${tx.id}`);
   }
 };
 
@@ -643,13 +761,17 @@ export const deleteTransaction = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.TRANSACTIONS, updated);
   notifyTransactions(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Penghapusan transaksi hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'transactions', id);
     await deleteDoc(ref);
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore transaction delete note:', err);
+    reportFirestoreError(err, OperationType.DELETE, `transactions/${id}`);
   }
 };
 
@@ -666,13 +788,20 @@ export const saveDebt = async (debt: DebtItem) => {
 
   setLocalData(STORAGE_KEYS.DEBTS, updated);
   notifyDebts(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Data hutang/piutang hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'debts', debt.id);
     await setDoc(ref, sanitizeData(debt));
+    if (lastFirestoreDebtsMap) {
+      lastFirestoreDebtsMap.set(debt.id, debt);
+    }
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore debt save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `debts/${debt.id}`);
   }
 };
 
@@ -682,13 +811,20 @@ export const deleteDebt = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.DEBTS, updated);
   notifyDebts(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Penghapusan hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'debts', id);
     await deleteDoc(ref);
+    if (lastFirestoreDebtsMap) {
+      lastFirestoreDebtsMap.delete(id);
+    }
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore debt delete note:', err);
+    reportFirestoreError(err, OperationType.DELETE, `debts/${id}`);
   }
 };
 
@@ -700,13 +836,19 @@ export const saveDebtsBatch = async (debts: DebtItem[]) => {
   setLocalData(STORAGE_KEYS.DEBTS, sorted);
   notifyDebts(sorted);
 
-  // 2. Diff against cached data
-  const newMap = new Map(sorted.map((d) => [d.id, d]));
-  const cachedMap = new Map(cachedDebts.map((d) => [d.id, d]));
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Data hutang/piutang hanya tersimpan di browser ini.');
+    return;
+  }
 
-  const deletedIds = cachedDebts.filter((d) => !newMap.has(d.id)).map((d) => d.id);
+  // 2. Diff against last confirmed Firestore state (or cached fallback)
+  const newMap = new Map(sorted.map((d) => [d.id, d]));
+  const baselineMap =
+    lastFirestoreDebtsMap ?? new Map(cachedDebts.map((d) => [d.id, d]));
+
+  const deletedIds = Array.from(baselineMap.keys()).filter((id) => !newMap.has(id));
   const changedDebts = sorted.filter((d) => {
-    const old = cachedMap.get(d.id);
+    const old = baselineMap.get(d.id);
     if (!old) return true;
     return JSON.stringify(old) !== JSON.stringify(d);
   });
@@ -715,7 +857,6 @@ export const saveDebtsBatch = async (debts: DebtItem[]) => {
   if (deletedIds.length === 0 && changedDebts.length === 0) {
     return;
   }
-  if (!db) return;
 
   // 3. Batch sync only diffs to Firestore
   try {
@@ -737,8 +878,10 @@ export const saveDebtsBatch = async (debts: DebtItem[]) => {
       });
       await batch.commit();
     }
+    lastFirestoreDebtsMap = new Map(sorted.map((d) => [d.id, d]));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore debts batch save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, 'debts');
   }
 };
 
@@ -755,13 +898,17 @@ export const saveIncidentalDuesProgram = async (program: IncidentalDuesProgram) 
 
   setLocalData(STORAGE_KEYS.INCIDENTAL, updated);
   notifyIncidental(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Program insidental hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'incidentalDues', program.id);
     await setDoc(ref, sanitizeData(program));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore incidental dues save note:', err);
+    reportFirestoreError(err, OperationType.WRITE, `incidentalDues/${program.id}`);
   }
 };
 
@@ -771,13 +918,17 @@ export const deleteIncidentalDuesProgram = async (id: string) => {
 
   setLocalData(STORAGE_KEYS.INCIDENTAL, updated);
   notifyIncidental(updated);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Penghapusan hanya tersimpan di browser ini.');
+    return;
+  }
 
   try {
     const ref = doc(db, 'incidentalDues', id);
     await deleteDoc(ref);
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore incidental dues delete note:', err);
+    reportFirestoreError(err, OperationType.DELETE, `incidentalDues/${id}`);
   }
 };
 
@@ -802,7 +953,10 @@ export const resetDatabaseToInitial = async () => {
   notifyTransactions(INITIAL_TRANSACTIONS);
   notifyDebts(INITIAL_DEBTS);
   notifyIncidental([]);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Reset hanya berlaku lokal di browser ini.');
+    return;
+  }
 
   try {
     const batch = writeBatch(db);
@@ -842,8 +996,11 @@ export const resetDatabaseToInitial = async () => {
     });
 
     await batch.commit();
+    lastFirestoreResidentsMap = new Map(INITIAL_RESIDENTS.map((r) => [r.id, r]));
+    lastFirestoreDebtsMap = new Map(INITIAL_DEBTS.map((d) => [d.id, d]));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore database reset note:', err);
+    reportFirestoreError(err, OperationType.WRITE, 'reset');
   }
 };
 
@@ -862,7 +1019,10 @@ export const restoreDatabaseFromBackup = async (
   notifyProfile(restoredProfile);
   notifyResidents(restoredResidents);
   notifyTransactions(restoredTransactions);
-  if (!db) return;
+  if (!db) {
+    notifyDbError('Konfigurasi Firebase belum tersedia. Restore hanya berlaku lokal di browser ini.');
+    return;
+  }
 
   try {
     const batch = writeBatch(db);
@@ -887,7 +1047,9 @@ export const restoreDatabaseFromBackup = async (
     });
 
     await batch.commit();
+    lastFirestoreResidentsMap = new Map(restoredResidents.map((r) => [r.id, r]));
+    notifyDbError(null);
   } catch (err) {
-    console.warn('Firestore database restore note:', err);
+    reportFirestoreError(err, OperationType.WRITE, 'restore');
   }
 };

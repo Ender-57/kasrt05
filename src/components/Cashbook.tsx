@@ -1493,7 +1493,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
         } else {
           // If user declined Google sign-in, save as persistent Data URL if under 800KB, else blob URL
           attachmentName = formattedFileName;
-          if (formFile.size < 800 * 1024) {
+          if (formFile.size < 650 * 1024) {
             attachmentUrl = await readFileAsDataUrl(formFile);
           } else {
             attachmentUrl = URL.createObjectURL(formFile);
@@ -1509,7 +1509,7 @@ export const Cashbook: React.FC<CashbookProps> = ({
           formFile.name
         );
         attachmentName = formattedFileName;
-        if (formFile.size < 800 * 1024) {
+        if (formFile.size < 650 * 1024) {
           attachmentUrl = await readFileAsDataUrl(formFile);
         } else {
           attachmentUrl = URL.createObjectURL(formFile);

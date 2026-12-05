@@ -1680,11 +1680,11 @@ export const Cashbook: React.FC<CashbookProps> = ({
         </div>
 
         <div className="shrink-0 flex items-center gap-2 self-start md:self-center">
-          <div className="px-4 py-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 rounded-xl">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+          <div className="px-4 py-2.5 bg-gradient-to-br from-emerald-950 via-slate-900 to-black border border-emerald-800/60 text-white rounded-xl shadow-xs">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/90 block">
               SALDO KAS RT
             </span>
-            <span className="text-lg font-extrabold font-mono text-emerald-700">
+            <span className="text-lg font-extrabold font-mono text-emerald-400">
               {formatRupiah(totals.balance)}
             </span>
           </div>

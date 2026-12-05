@@ -1326,223 +1326,6 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Header Actions (Hidden in Print) */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-emerald-600" />
-            <span>Laporan Keuangan & Kas Transparan</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Analisis grafik arus kas, saldo berjalan, iuran warga, kepatuhan, tunggakan, dan utang-piutang
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={handleShareSummary}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors cursor-pointer border border-emerald-200/60"
-          >
-            <Share2 className="w-4 h-4" />
-            <span>Bagikan WhatsApp</span>
-          </button>
-          <button
-            onClick={handleOpenPrintModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs transition-colors cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Cetak PDF</span>
-          </button>
-        </div>
-      </div>
-
-      {/* FILTER PANEL JANGKA WAKTU & DATA KEUANGAN (Hidden in Print) */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 print:hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
-            <Filter className="w-4 h-4 text-emerald-600" />
-            <span>Filter Jangka Waktu & Periode Laporan</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span>Pilih jangka waktu untuk menyesuaikan seluruh kalkulasi, grafik & cetak</span>
-          </div>
-        </div>
-
-        {/* Period Type Selection Buttons */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <button
-            onClick={() => setPeriodType('TAHUNAN')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
-              periodType === 'TAHUNAN'
-                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            📅 Tahunan ({selectedYear})
-          </button>
-          <button
-            onClick={() => setPeriodType('BULANAN')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
-              periodType === 'BULANAN'
-                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            🗓 Bulanan
-          </button>
-          <button
-            onClick={() => setPeriodType('TRIWULAN')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
-              periodType === 'TRIWULAN'
-                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            📊 Triwulan (Kuartal)
-          </button>
-          <button
-            onClick={() => setPeriodType('RENTANG_TANGGAL')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
-              periodType === 'RENTANG_TANGGAL'
-                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            ⏱ Rentang Tanggal
-          </button>
-          <button
-            onClick={() => setPeriodType('SEMUA')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center col-span-2 sm:col-span-1 ${
-              periodType === 'SEMUA'
-                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            📁 Semua Riwayat
-          </button>
-        </div>
-
-        {/* Secondary Detailed Filter Controls */}
-        <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 flex flex-wrap items-center gap-3 text-xs">
-          {periodType === 'TAHUNAN' && (
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-700">Pilih Tahun:</span>
-              <select
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
-                className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-              >
-                {[...availableYears].reverse().map((y) => (
-                  <option key={y} value={y}>
-                    Tahun {y}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {periodType === 'BULANAN' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700">Tahun:</span>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                >
-                  {[...availableYears].reverse().map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700">Bulan:</span>
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value as MonthKey)}
-                  className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                >
-                  {MONTHS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-
-          {periodType === 'TRIWULAN' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700">Tahun:</span>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                >
-                  {[...availableYears].reverse().map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700">Pilih Triwulan:</span>
-                <select
-                  value={selectedQuarter}
-                  onChange={(e) => setSelectedQuarter(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                >
-                  {QUARTERS.map((q) => (
-                    <option key={q.id} value={q.id}>
-                      {q.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-
-          {periodType === 'RENTANG_TANGGAL' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-slate-700">Dari Tanggal:</span>
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-slate-700">Sampai Tanggal:</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                />
-              </div>
-            </div>
-          )}
-
-          {periodType === 'SEMUA' && (
-            <span className="text-slate-600 font-medium">
-              Menampilkan seluruh data pembukuan kas dari awal transaksi hingga saat ini.
-            </span>
-          )}
-
-          <div className="ml-auto text-[11px] text-slate-500 font-medium">
-            Periode Aktif: <strong className="text-slate-900">{currentPeriodText}</strong> ({filteredTransactions.length} Transaksi)
-          </div>
-        </div>
-      </div>
-
       {/* TOP STATS CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* 1. Iuran Terkumpul & Pemasukan Luar Iuran Wajib */}
@@ -1654,63 +1437,283 @@ export const MonthlyReport: React.FC<MonthlyReportProps> = ({
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs (Hidden in Print) */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-1 overflow-x-auto print:hidden">
-        <button
-          onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'overview'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>Grafik & Ringkasan Eksekutif</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('ledger')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'ledger'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Buku Besar Transaksi Kas ({filteredTransactions.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('dues')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'dues'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <Coins className="w-3.5 h-3.5" />
-          <span>Rekap Iuran & Tunggakan Warga</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('debts')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'debts'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <CreditCard className="w-3.5 h-3.5" />
-          <span>Utang & Piutang Kasbon ({debts.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('categories')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'categories'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <PieChartIcon className="w-3.5 h-3.5" />
-          <span>Rincian Pengeluaran per Kategori</span>
-        </button>
+      {/* Unified Card: Header Actions + Filter Periode + Navigation Sub-Tabs (Hidden in Print) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden divide-y divide-slate-100 print:hidden">
+        {/* Top Header Actions */}
+        <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-emerald-600" />
+              <span>Laporan Keuangan & Kas Transparan</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Analisis grafik arus kas, saldo berjalan, iuran warga, kepatuhan, tunggakan, dan utang-piutang
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={handleShareSummary}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors cursor-pointer border border-emerald-200/60"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Bagikan WhatsApp</span>
+            </button>
+            <button
+              onClick={handleOpenPrintModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs transition-colors cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak PDF</span>
+            </button>
+          </div>
+        </div>
+
+        {/* FILTER PANEL JANGKA WAKTU & DATA KEUANGAN */}
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+              <Filter className="w-4 h-4 text-emerald-600" />
+              <span>Filter Jangka Waktu & Periode Laporan</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>Pilih jangka waktu untuk menyesuaikan seluruh kalkulasi, grafik & cetak</span>
+            </div>
+          </div>
+
+          {/* Period Type Selection Buttons */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <button
+              onClick={() => setPeriodType('TAHUNAN')}
+              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
+                periodType === 'TAHUNAN'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              📅 Tahunan ({selectedYear})
+            </button>
+            <button
+              onClick={() => setPeriodType('BULANAN')}
+              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
+                periodType === 'BULANAN'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              🗓 Bulanan
+            </button>
+            <button
+              onClick={() => setPeriodType('TRIWULAN')}
+              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
+                periodType === 'TRIWULAN'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              📊 Triwulan (Kuartal)
+            </button>
+            <button
+              onClick={() => setPeriodType('RENTANG_TANGGAL')}
+              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
+                periodType === 'RENTANG_TANGGAL'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              ⏱ Rentang Tanggal
+            </button>
+            <button
+              onClick={() => setPeriodType('SEMUA')}
+              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center col-span-2 sm:col-span-1 ${
+                periodType === 'SEMUA'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              📁 Semua Riwayat
+            </button>
+          </div>
+
+          {/* Secondary Detailed Filter Controls */}
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 flex flex-wrap items-center gap-3 text-xs">
+            {periodType === 'TAHUNAN' && (
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-700">Pilih Tahun:</span>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                >
+                  {[...availableYears].reverse().map((y) => (
+                    <option key={y} value={y}>
+                      Tahun {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {periodType === 'BULANAN' && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-700">Tahun:</span>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {[...availableYears].reverse().map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-700">Bulan:</span>
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value as MonthKey)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {MONTHS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {periodType === 'TRIWULAN' && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-700">Tahun:</span>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {[...availableYears].reverse().map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-700">Pilih Triwulan:</span>
+                  <select
+                    value={selectedQuarter}
+                    onChange={(e) => setSelectedQuarter(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  >
+                    {QUARTERS.map((q) => (
+                      <option key={q.id} value={q.id}>
+                        {q.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {periodType === 'RENTANG_TANGGAL' && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-700">Dari Tanggal:</span>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2 py-1 font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-700">Sampai Tanggal:</span>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="bg-white border border-slate-300 rounded-lg px-2 py-1 font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+            )}
+
+            {periodType === 'SEMUA' && (
+              <span className="text-slate-600 font-medium">
+                Menampilkan seluruh data pembukuan kas dari awal transaksi hingga saat ini.
+              </span>
+            )}
+
+            <div className="ml-auto text-[11px] text-slate-500 font-medium">
+              Periode Aktif: <strong className="text-slate-900">{currentPeriodText}</strong> ({filteredTransactions.length} Transaksi)
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Sub-Tabs */}
+        <div className="px-4 py-3 bg-slate-50/70 flex items-center gap-2 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('overview')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'overview'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-200/60'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Grafik & Ringkasan Eksekutif</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('ledger')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'ledger'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-200/60'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Buku Besar Transaksi Kas ({filteredTransactions.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('dues')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'dues'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-200/60'
+            }`}
+          >
+            <Coins className="w-3.5 h-3.5" />
+            <span>Rekap Iuran & Tunggakan Warga</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('debts')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'debts'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-200/60'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Utang & Piutang Kasbon ({debts.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('categories')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'categories'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-200/60'
+            }`}
+          >
+            <PieChartIcon className="w-3.5 h-3.5" />
+            <span>Rincian Pengeluaran per Kategori</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: GRAFIK & RINGKASAN EKSEKUTIF */}
